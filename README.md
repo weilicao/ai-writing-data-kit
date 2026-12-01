@@ -9,15 +9,16 @@ co-author.** I'd love to include one of your papers: any paper you wrote with Ov
 ## How to take part (about 5 minutes of your time)
 
 1. **Let your co-authors know** on that paper: its Overleaf history includes their edits and comments.
-2. **Log in to Overleaf, claude.ai and ChatGPT** (and any other AI you used while writing the paper) **in
-   Chrome.** If you use Claude Code, also install and connect
+2. **Have the Overleaf link(s) of the paper ready**, including the project where you wrote the first draft.
+3. **Log in to Overleaf in Chrome** (and to claude.ai, ChatGPT or other AI sites if you'll let your agent export
+   those chats). If you use Claude Code, also install and connect
    [Claude in Chrome](https://claude.com/claude-in-chrome) so it can use those tabs directly.
-3. **Give a coding agent** (Claude Code, Codex, Cursor...), running on that computer, this one line:
+4. **Give a coding agent** (Claude Code, Codex, Cursor...), running **on your laptop**, this one line:
 
    > Get https://github.com/weilicao/ai-writing-data-kit and follow its INSTRUCTIONS.md as my instructions.
 
-The agent asks you a few things: the paper's title, which coding agents you used and where they ran, which
-sources the analysis may use (a checklist), and your consent. It then collects the data **on your computer**, runs
+The agent asks you a few things: the Overleaf links, which coding agents you used and where they ran, how much
+you want to share from each source, and your consent. It then collects the data **on your computer**, runs
 the analysis there, and shows you the result. Nothing is sent until you approve it, and then only the result goes
 to my Duke Box folder, where only I can see it.
 
@@ -40,25 +41,36 @@ to my Duke Box folder, where only I can see it.
 - Your agent works through files and looks only at counts, so the chats and sessions don't pass through its model
   either.
 
-## You choose the sources
+## You choose how much to share
 
-The agent shows you a checklist (Overleaf, claude.ai, ChatGPT, Claude Code, Codex, Cursor, Copilot, Gemini CLI,
-other agents, Git). Untick anything you don't want the analysis to use; your choice is recorded in `about.json`
-and shown in the results. Text that came from a left-out AI source can only be labeled human or unclear, so
-leaving one out lowers the AI share rather than hiding it.
+For each source (Overleaf, claude.ai, ChatGPT, Claude Code, Codex, Cursor, Copilot, Gemini CLI, other agents,
+Git) you choose:
+
+- **All**: your agent collects everything from the weeks you wrote the paper and keeps, by code, what is about it.
+- **Selected**: only the chats or sessions you pick. Your agent doesn't list or open the others.
+- **None**: nothing from that source.
+
+For chats you also choose **how** they get to the analysis, whatever you're comfortable with:
+
+- your agent exports them in your logged-in browser (fastest and most complete);
+- your agent uses the site's own "Export data" button for you (if it can operate your screen);
+- you download the official export yourself (claude.ai and ChatGPT both offer one) and put it in the folder;
+- you **paste the chats you choose** into text files yourself, so no agent ever opens them (a short template is
+  provided);
+- or you give no chats at all.
+
+Everything still runs on your computer, and only the result is sent. We do our best with what you give: text that
+can be traced to a chat or session you gave is labeled; the rest is labeled human (if it was typed in Overleaf)
+or left unlabeled ("unclear", if it was pasted). So giving less makes the AI share a lower bound; it never hides
+anything or makes text look AI-written. Your choices are recorded in `about.json` and shown in the results.
 
 ## Servers and clusters
 
-If you ran Claude Code, Codex or another agent on a server or cluster, its sessions are stored there.
-
-- **Agent on your laptop:** it looks for hints (your `~/.ssh/config`, the Claude desktop app's SSH connections,
-  VS Code Remote-SSH) and, after asking you, fetches the session folders over `ssh`, or gives you the command to
-  run.
-- **Agent on the server:** it can't reach your browser, so it gives you short scripts to paste into the Overleaf,
-  claude.ai and ChatGPT tabs on your laptop, and you move the downloaded files to the server (`scp`, or drag them
-  into VS Code). The analysis then runs on the server.
-- **Several machines:** everything is brought to one of your machines and analysed there. Data moves only between
-  your own machines.
+If you ran Claude Code, Codex or another agent on a server or cluster, its sessions are stored there. **Download
+them to your laptop**, where the analysis runs: your agent finds hints (your `~/.ssh/config`, the Claude desktop
+app's SSH connections, VS Code Remote-SSH) and, after asking you, downloads the session folders with `ssh`/`scp`,
+or gives you the command to run yourself. With several machines, each one's sessions come to the laptop the same
+way. Data moves only between your own machines.
 
 If your agent can't control your browser (e.g. Claude Code with Claude in Chrome can), it tells you what to paste
 into the browser console instead.
@@ -67,15 +79,16 @@ into the browser console instead.
 
 Everything about how **this one paper** was written, from the weeks you wrote it, from the sources you allow:
 
-- **Overleaf:** the full edit history of every project whose name matches the title (drafts, copies, arXiv,
-  camera-ready, resubmissions), with who changed what and when. Co-authors' emails are removed.
-- **AI chats about the paper:** claude.ai (including Projects and Claude Code on the web) and ChatGPT (including
-  Codex cloud tasks).
+- **Overleaf:** the full edit history of the projects you link (and only those), from the first draft on, with
+  who changed what and when. Co-authors' emails are removed. If the history suggests the paper was started
+  elsewhere (a big paste in its first days), your agent asks you about it.
+- **AI chats about the paper, as you choose:** claude.ai (including Projects and Claude Code on the web), ChatGPT
+  (including Codex cloud tasks), or chats you paste from any assistant.
 - **Coding-agent sessions about the paper:** Claude Code, Codex, Cursor, Copilot, Gemini CLI and others, on your
   computer and on any server you used.
 - **Git history of the paper's files**, if the project is synced with GitHub or you edited it in a Git repo.
 
-Chats and sessions are kept only if they are about the paper: they share text with it, mention its title, or are
+With "all", chats and sessions are kept only if they are about the paper: they share text with it, mention its title, or are
 about its LaTeX. Your agent decides this with code, not by reading them. Anything else from those weeks is left
 out; only its date and size are recorded. You see the full list before anything is sent, and none of this
 collected data is sent: only the analysis result is.

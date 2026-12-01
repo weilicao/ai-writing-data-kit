@@ -143,23 +143,62 @@ def derive(inp):
 
 # ---------------------------------------------------------------- sources the contributor allowed, redaction
 
-# about.json -> "sources": {name: true | false | {"use": bool, ...}}; a source missing from it is allowed
+# about.json -> "sources": {name: {"share": "all" | "selected" | "none", "how": "..."}}, or the older true / false
+# (true = "all", false = "none"); a source missing from it is "all".
+#   all       the agent collected everything from the window and kept what is about the paper (relatedness rule)
+#   selected  the contributor chose which chats or sessions to give (an export filtered to their picks, or chats
+#             they pasted by hand into mydata/manual_chats/); all of them count as about the paper
+#   none      not given: text that came from it can only be Human (typed) or Unclear (pasted), never AI
 SOURCES = ["overleaf", "claude.ai", "chatgpt", "claude-code", "codex", "cursor", "copilot", "gemini-cli",
            "other-agents", "git"]
 AGENT_TOOL_SOURCE = {"claude-code": "claude-code", "codex": "codex", "codex-archived": "codex", "cursor": "cursor",
                      "vscode-copilot": "copilot",
                      "copilot": "copilot", "gemini-cli": "gemini-cli"}
+SHARE_LEVELS = ("all", "selected", "none")
 
 
-def source_choices():
-    """{source: True/False} from about.json (all True for the repo root or when not recorded)."""
+def source_levels():
+    """{source: "all" | "selected" | "none"} from about.json (all "all" for the repo root or when not recorded)."""
     about = current().get("about") or {}
     got = about.get("sources") or {}
     out = {}
     for s in SOURCES:
         v = got.get(s, True)
-        out[s] = bool(v.get("use", True)) if isinstance(v, dict) else bool(v)
+        if isinstance(v, dict):
+            lv = v.get("share") or ("all" if v.get("use", True) else "none")
+        elif isinstance(v, str):
+            lv = v
+        else:
+            lv = "all" if v else "none"
+        out[s] = lv if lv in SHARE_LEVELS else "all"
     return out
+
+
+def source_how():
+    """{source: how it was collected} where about.json records it (browser, computer-use, export, manual, files)."""
+    got = (current().get("about") or {}).get("sources") or {}
+    return {s: v["how"] for s, v in got.items() if isinstance(v, dict) and v.get("how")}
+
+
+def source_choices():
+    """{source: True/False}: whether a source was given at all."""
+    return {s: lv != "none" for s, lv in source_levels().items()}
+
+
+def checklist_source(row_source):
+    """A chat row's source -> its checklist entry: claude.ai-project -> claude.ai, claude-code-web -> claude-code,
+    an agent_logs/<tool> folder -> its tool, a hand-pasted chat's AI (e.g. gemini) -> other-agents."""
+    if row_source in SOURCES:
+        return row_source
+    for s in ("claude.ai", "claude-code", "chatgpt"):
+        if row_source.startswith(s):
+            return s
+    return agent_source(row_source)
+
+
+def selected(source):
+    """True if the contributor picked this source's chats or sessions by hand (no relatedness filter)."""
+    return source_levels().get(source, source_levels().get("other-agents")) == "selected"
 
 
 def allowed(source):

@@ -23,7 +23,7 @@ import os
 import re
 import subprocess
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 AI_TRAILER = re.compile(r"co-authored-by:[^\n]*(claude|anthropic|codex|openai|copilot|cursor|gemini|devin|aider)"
                         r"|generated with[^\n]*(claude|codex|copilot|cursor|aider)", re.I)
@@ -247,11 +247,15 @@ def claude_ai_rows(conversations, related):
         on_topic = related(conv)
         convs.append({"source": "claude.ai", "id": conv["uuid"], "title": conv["name"], "model": conv.get("model"),
                       "created_at": conv["created_at"], "n_messages": len(conv["chat_messages"]), "paper_related": on_topic})
-        for m in sorted(conv["chat_messages"], key=lambda m: m["index"]):
+        # the official export (Settings -> Export data) has no index, branches or current leaf: messages in order
+        msgs = conv["chat_messages"]
+        if all("index" in m for m in msgs):
+            msgs = sorted(msgs, key=lambda m: m["index"])
+        for i, m in enumerate(msgs):
             text, atts = claude_text(m)
             rows.append({"source": "claude.ai", "conversation_id": conv["uuid"], "title": conv["name"],
                          "paper_related": on_topic, "message_id": m["uuid"], "parent_id": m.get("parent_message_uuid"),
-                         "on_main_branch": m["uuid"] in main_path, "index": m["index"],
+                         "on_main_branch": m["uuid"] in main_path or not main_path, "index": m.get("index", i),
                          "role": "user" if m["sender"] == "human" else "assistant",
                          "created_at": m["created_at"], "text": text, "attachments": atts})
     return rows, convs
@@ -280,6 +284,93 @@ def chatgpt_rows(conversations, related):
                          "created_at": datetime.fromtimestamp(m["create_time"], tz=timezone.utc).isoformat() if m.get("create_time") else None,
                          "text": text, "attachments": []})
     return rows, convs
+
+
+# ---------------------------------------------------------------- chats pasted by hand
+
+MANUAL_TURN = re.compile(r"^-{3,}\s*(user|you|me|human|prompt|assistant|ai|model|claude|chatgpt|gemini|response)\s*-*\s*$",
+                         re.I | re.M)
+MANUAL_HEADER = re.compile(r"^(title|ai|date)\s*:\s*(.*)$", re.I)
+USER_WORDS = {"user", "you", "me", "human", "prompt"}
+
+
+def manual_ai(name):
+    """'Claude' / 'claude.ai' -> ('claude.ai', 'ai:claude'); 'ChatGPT' -> ('chatgpt', 'ai:chatgpt'); else the name."""
+    n = (name or "").strip().lower()
+    if "claude" in n or "anthropic" in n:
+        return "claude.ai", "ai:claude"
+    if "gpt" in n or "openai" in n:
+        return "chatgpt", "ai:chatgpt"
+    n = re.sub(r"[^a-z0-9.-]+", "-", n).strip("-") or "other-ai"
+    return n, f"ai:{n}"
+
+
+def parse_manual_chat(text):
+    """A chat pasted by hand (collect/INSTRUCTIONS.md, section 5a) -> (header dict, [(role, text)])."""
+    head, body = {}, text
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if MANUAL_TURN.match(line):
+            body = "\n".join(lines[i:])
+            break
+        m = MANUAL_HEADER.match(line.strip())
+        if m:
+            head[m.group(1).lower()] = m.group(2).strip()
+    turns, cur, buf = [], None, []
+    for line in body.splitlines():
+        m = MANUAL_TURN.match(line)
+        if m:
+            if cur and "\n".join(buf).strip():
+                turns.append((cur, "\n".join(buf).strip()))
+            cur, buf = ("user" if m.group(1).lower() in USER_WORDS else "assistant"), []
+        else:
+            buf.append(line)
+    if cur and "\n".join(buf).strip():
+        turns.append((cur, "\n".join(buf).strip()))
+    return head, turns
+
+
+def manual_time(date, fallback):
+    """'2026-01-23' or '2026-01-23 14:05' -> UTC datetime; fallback (a datetime) when missing or unreadable."""
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime((date or "").strip()[:16], fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+    return fallback
+
+
+def manual_chat_rows(inp, fallback):
+    """mydata/manual_chats/*.txt|*.md -> (rows, convs, notes). Turns get the chat's date plus one second each."""
+    folder = os.path.join(inp, "manual_chats")
+    rows, convs, notes = [], [], []
+    if not os.path.isdir(folder):
+        return rows, convs, notes
+    for fn in sorted(os.listdir(folder)):
+        if not fn.lower().endswith((".txt", ".md")):
+            continue
+        head, turns = parse_manual_chat(open(os.path.join(folder, fn), encoding="utf-8", errors="replace").read())
+        if not turns:
+            notes.append(f"manual_chats/{fn}: no '--- user' / '--- assistant' lines, not read")
+            continue
+        source, label = manual_ai(head.get("ai"))
+        t0 = manual_time(head.get("date"), None)
+        if t0 is None:
+            notes.append(f"manual_chats/{fn}: no date, placed at the start of the writing window")
+            t0 = fallback
+        cid = "manual-" + re.sub(r"[^A-Za-z0-9_-]+", "-", os.path.splitext(fn)[0])
+        title = head.get("title") or os.path.splitext(fn)[0]
+        convs.append({"source": source, "id": cid, "title": title, "model": "", "created_at": t0.isoformat(),
+                      "n_messages": len(turns), "paper_related": True})
+        for i, (role, t) in enumerate(turns):
+            r = agent_row(source, cid, title, i, role, t, (t0 + timedelta(seconds=i)).isoformat(),
+                          label if role == "assistant" else None)
+            if role == "user":
+                r.pop("label")
+            rows.append(r)
+        notes.append(f"manual_chats/{fn}: {sum(r == 'user' for r, _ in turns)} prompts, "
+                     f"{sum(r == 'assistant' for r, _ in turns)} replies ({source})")
+    return rows, convs, notes
 
 
 # ---------------------------------------------------------------- coding agents

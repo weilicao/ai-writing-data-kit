@@ -321,7 +321,9 @@ def main():
         w.writeheader()
         w.writerows(sent_rows)
     with open(os.path.join(out, "paper_edits.csv"), "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(edit_rows[0].keys()))
+        # no AI text at all (e.g. no chats or sessions given): a header-only file
+        w = csv.DictWriter(f, fieldnames=list(edit_rows[0].keys()) if edit_rows else
+                           ["section", "sentence_start", "conversation", "reply_at", "pasted_at"])
         w.writeheader()
         w.writerows(edit_rows)
     with open(os.path.join(out, "paper_units.jsonl"), "w") as f:

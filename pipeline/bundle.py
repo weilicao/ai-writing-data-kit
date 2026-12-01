@@ -44,6 +44,8 @@ from collections import Counter, deque
 from datetime import datetime, timedelta, timezone
 
 KIT_VERSION = "1"
+MANUAL_TURN = re.compile(r"(?im)^-{3,}\s*(user|you|me|human|prompt|assistant|ai|model|claude|chatgpt|gemini|response)\s*-*\s*$")
+MANUAL_USER = {"user", "you", "me", "human", "prompt"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 ABOUT_TEMPLATE = {
@@ -1019,6 +1021,24 @@ def check_overleaf(path, about, problems, notes, summary):
         notes.append(f"{name}: replaying the history does not reach v0 for {', '.join(bad)} (renamed or re-uploaded "
                      "files?). Send it anyway; this needs handling on the analysis side")
 
+    # the initial draft (judged in run_check on the earliest project only): text present at v0, and big
+    # insertions in the first days that were typed or pasted in Overleaf (Git pushes are covered by the Git source)
+    tex = lambda d: sum(len(re.findall(r"[A-Za-z]+", t)) for pth, t in d.items() if pth.endswith(".tex"))  # noqa: E731
+    w0, w1 = tex(v0), tex(final)
+    big, t_first = [], to_dt(ups[0]["meta"]["start_ts"])
+    for up in ups:
+        if to_dt(up["meta"]["start_ts"]) - t_first > timedelta(days=3):
+            break
+        if ((up["meta"].get("origin") or {}).get("kind") or "editor") in ("github", "git-bridge", "history-resync"):
+            continue
+        n = sum(len(x["i"]) for pth, segs in (up.get("diffs") or {}).items() if pth.endswith(".tex")
+                and isinstance(segs, list) for x in segs if isinstance(x, dict) and "i" in x)
+        if n >= 3000:
+            big.append((n, up["toV"], to_dt(up["meta"]["start_ts"])))
+    DRAFT_CHECK.append({"name": name, "start": t_first, "w0": w0, "w1": w1, "big": big,
+                        "from_v0": ups[0]["fromV"] == 0})
+    initial = f"v0 holds {w0} .tex words" if w0 else "empty at v0"
+
     authors, origins = Counter(), Counter()
     for up in ups:
         origin = up["meta"].get("origin")
@@ -1037,7 +1057,8 @@ def check_overleaf(path, about, problems, notes, summary):
     summary.append(
         f"{name}: \"{o.get('project_name', '')}\", {len(ups)} updates v{ups[0]['fromV']}-v{ups[-1]['toV']}, "
         f"{t0:%Y-%m-%d} to {t1:%Y-%m-%d}, {len(fad)} text files, {len(o.get('threads') or {})} review threads, "
-        f"{len(labels) if isinstance(labels, list) else 0} labels; replay to v0 {'OK' if not bad else 'FAILED'}\n"
+        f"{len(labels) if isinstance(labels, list) else 0} labels; replay to v0 {'OK' if not bad else 'FAILED'}; "
+        f"{initial if ups[0]['fromV'] == 0 else 'history does not reach v0'}\n"
         f"    inserted chars by author: " + ", ".join(f"{a} {n / 1e3:.1f}k" for a, n in authors.most_common()) + "\n"
         f"    updates by origin: " + ", ".join(f"{k} {n}" for k, n in origins.most_common()) + "\n"
         f"    comment macros (insertions): " + (", ".join(f"\\{m} {n}" for m, n in macro_counts.items()) or "none found"))
@@ -1046,6 +1067,8 @@ def check_overleaf(path, about, problems, notes, summary):
 def check_chats(path, since, until, problems, notes, summary):
     name = os.path.basename(path)
     d = load(path)
+    if isinstance(d, list):  # an official export's conversations.json, saved as is
+        d = {"source": "claude.ai" if name.startswith("claude_ai_") else "chatgpt.com", "conversations": d}
     convs = d.get("conversations")
     if not isinstance(convs, list):
         problems.append(f"{name}: no conversations list")
@@ -1088,8 +1111,12 @@ def scan_secrets(bundle):
     return hits
 
 
+DRAFT_CHECK = []
+
+
 def run_check(bundle):
     problems, notes, summary = [], [], []
+    DRAFT_CHECK.clear()
     if not os.path.exists(about_path(bundle)):
         sys.exit(f"{bundle} has no about.json: run `python3 bundle.py init {bundle}` first")
     about = load(about_path(bundle))
@@ -1113,6 +1140,21 @@ def run_check(bundle):
             check_overleaf(os.path.join(bundle, f), about, problems, notes, summary)
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as e:
             problems.append(f"{f}: unreadable ({type(e).__name__}: {e})")
+    if DRAFT_CHECK:  # the first draft must be in the earliest project; later ones are usually copies
+        first = min(DRAFT_CHECK, key=lambda x: x["start"])
+        msgs = []
+        if first["w1"] and first["w0"] >= 500 and first["w0"] >= 0.3 * first["w1"]:
+            msgs.append(f"at v0 it already holds {first['w0']} words of .tex text ({first['w0'] / first['w1']:.0%} of "
+                        f"its final {first['w1']}), more than an empty template")
+        msgs += [f"{n} characters of .tex text arrived in one update (v{v}, {t:%Y-%m-%d}), not from Git"
+                 for n, v, t in first["big"][:3]]
+        if msgs:
+            notes.append(f"initial draft: the earliest project, {first['name']}, may not hold the first draft: "
+                         + "; ".join(msgs) + ". Unless this is a template, ask the user whether the paper was started "
+                         "elsewhere (another Overleaf project, a Google Doc, a local file) and for that project's link; "
+                         "otherwise record it in about.json gaps")
+        else:
+            summary.append(f"initial draft: the earliest project, {first['name']}, starts near empty")
     chats = list(chat_files(bundle))
     if not chats:
         notes.append("no chat logs in the bundle (fine only if no chat assistant was used)")
@@ -1121,6 +1163,34 @@ def run_check(bundle):
             check_chats(p, since, until, problems, notes, summary)
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as e:
             problems.append(f"{os.path.basename(p)}: unreadable ({type(e).__name__}: {e})")
+    manual = os.path.join(bundle, "manual_chats")
+    if os.path.isdir(manual):
+        n_ok = 0
+        for fn in sorted(os.listdir(manual)):
+            if not fn.lower().endswith((".txt", ".md")):
+                notes.append(f"manual_chats/{fn}: not .txt or .md, not read")
+                continue
+            t = open(os.path.join(manual, fn), encoding="utf-8", errors="replace").read()
+            turns = MANUAL_TURN.findall(t)
+            if not turns:
+                problems.append(f"manual_chats/{fn}: no '--- user' / '--- assistant' lines (see INSTRUCTIONS.md 5a)")
+                continue
+            if not re.search(r"(?im)^date\s*:\s*\d{4}-\d\d-\d\d", t):
+                notes.append(f"manual_chats/{fn}: no 'date: YYYY-MM-DD' line; it will be placed at the window start")
+            if not re.search(r"(?im)^ai\s*:\s*\S", t):
+                notes.append(f"manual_chats/{fn}: no 'ai:' line (which assistant); it will count as an unnamed AI")
+            n_ok += 1
+            ai = sum(1 for x in turns if x.lower() not in MANUAL_USER)
+            summary.append(f"manual_chats/{fn}: {len(turns) - ai} prompts, {ai} replies")
+        if not n_ok:
+            notes.append("manual_chats/ holds no readable chat")
+    srcs = about.get("sources") or {}
+    if srcs:
+        def level(v):
+            if isinstance(v, dict):
+                return (v.get("share") or ("all" if v.get("use", True) else "none")) + (f" ({v['how']})" if v.get("how") else "")
+            return v if isinstance(v, str) else ("all" if v else "none")
+        summary.append("sources: " + ", ".join(f"{k} {level(v)}" for k, v in srcs.items()))
     for f in sorted(x for x in os.listdir(bundle) if x.startswith("git_") and x.endswith(".json")):
         g = load(os.path.join(bundle, f))
         cs = g.get("commits") or []

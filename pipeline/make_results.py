@@ -38,8 +38,9 @@ FILES = ["level_words.csv", "level_ngrams.csv", "level_sentences.csv", "level_su
          "label_report.html", "first_drafts.csv", "first_draft_transitions.csv", "first_draft_summary.md", "relevance_report.md", "suspicious_matches.csv"]
 WORD = re.compile(r"[a-z0-9]+")
 N = 8
-CAVEAT = ("Text that came from a source left out of the analysis can only be labeled Human (if it was typed) or "
-          "Unclear (if it was pasted); it can never be labeled AI.")
+CAVEAT = ("Text that came from a chat or session that was not given (a source left out, or a chat not selected) "
+          "cannot be traced: it is labeled Human if it was typed in Overleaf and Unclear (unlabeled) if it was "
+          "pasted, never AI. The AI shares are therefore lower bounds when sources were left out or selected.")
 
 
 def runs(text, n=N):
@@ -154,10 +155,12 @@ def main():
             shutil.copy(src, os.path.join(out, f))
 
     about = shared_about(json.load(open(os.path.join(S.inp, "about.json"), encoding="utf-8")))
-    choices = settings.source_choices()
+    levels, how = settings.source_levels(), settings.source_how()
     about["analysis"] = {
-        "sources_used": [s for s, v in choices.items() if v],
-        "sources_left_out": [s for s, v in choices.items() if not v],
+        "sources": {k: (f"{v} ({how[k]})" if k in how else v) for k, v in levels.items()},
+        "sources_used": [k for k, v in levels.items() if v != "none"],
+        "sources_left_out": [k for k, v in levels.items() if v == "none"],
+        "sources_selected": [k for k, v in levels.items() if v == "selected"],
         "redacted": bool(S.get("redact")),
         "note": CAVEAT,
     }
@@ -184,10 +187,12 @@ def main():
     lines += [f"| {r['block']} | {r['label']} | {r['units']} | {float(r['share']):.1%} |"
               for r in csv.DictReader(open(os.path.join(out, "level_summary.csv")))
               if r["level"] == "sentence" and r["label"] != "(group total)" and r["share"]]
-    left = about["analysis"]["sources_left_out"]
-    lines += ["", "## Sources", "", "Used: " + ", ".join(about["analysis"]["sources_used"]) + ".",
-              "Left out by the contributor: " + (", ".join(left) if left else "none") + "."]
-    if left:
+    left, picked = about["analysis"]["sources_left_out"], about["analysis"]["sources_selected"]
+    lines += ["", "## Sources", "", "| source | given |", "|---|---|"]
+    lines += [f"| {k} | {v} |" for k, v in about["analysis"]["sources"].items()]
+    lines += ["", "all: everything from the writing period that is about the paper; selected: only the chats or sessions "
+              "the contributor chose; none: not given."]
+    if left or picked:
         lines.append(CAVEAT)
     if about.get("gaps"):
         lines += ["", "Gaps recorded during collection:"] + [f"- {g}" for g in about["gaps"]]

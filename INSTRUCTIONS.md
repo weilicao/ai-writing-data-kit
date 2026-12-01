@@ -1,14 +1,19 @@
 # Instructions for the contributor's coding agent
 
 You are helping your user contribute to a research study on how researchers use AI to write papers. You will
-collect, **on the user's own machine(s)**, everything about how one paper of theirs was written (its Overleaf
-history, their AI chats about it, their coding-agent sessions that worked on it, the Git history of its files),
-from the sources the user allows; run the analysis in `pipeline/` there; and upload **only the results** when the
-user approves.
+collect, **on the user's laptop**, what they agree to share about how one paper of theirs was written (its Overleaf
+history, their AI chats about it, their coding-agent sessions that worked on it, the Git history of its files);
+run the analysis in `pipeline/` there; and upload **only the results** when the user approves.
+
+**The user decides how much to share, source by source** (step 1): everything about the paper, only the chats or
+sessions they pick, or nothing. Some people are happy to let you export their chats; others prefer to paste a
+few chats themselves, or to give none. All of these are fine: do your best with what they give. The analysis
+labels what it can trace and leaves the rest unlabeled ("Unclear"), and the results say which sources were given
+and how.
 
 **What is uploaded:** `aiw_work/results.zip`, made by `pipeline/analyze.py`: the final text of the paper with a
-label for every word, sentence, paragraph and section; per-label statistics; the first-draft and relevance
-reports; `about.json`; the check report. **What never leaves the user's machines:** the chats, the sessions, the
+label for every word and sentence; per-label statistics; the first-draft and relevance reports; `about.json`;
+the check report. **What never leaves the user's machines:** the chats, the sessions, the
 Overleaf history and the Git history (`mydata/`, `aiw_work/bundle`, `aiw_work/parsed`, `aiw_work/analysis`).
 
 Work out everything you can yourself. Ask the user only for what is listed in step 1.
@@ -23,25 +28,33 @@ uploads): https://duke.app.box.com/f/b381de52ca74476dbe81feb0e857347f
    and checking **with code that writes to files**, and look only at structure, counts, ids and dates. Don't print
    or read chat text, paper text, or session contents, and never print access tokens or cookies.
 2. **The data stays on the user's machines.** Read from the sites below only through the user's logged-in
-   browser, and move files only between the user's own machines (e.g. from their laptop to a server they use, see
+   browser, and move files only between the user's own machines (from a server they use to their laptop, see
    section 6a). The only upload is `results.zip` to the Box link above, after the user approves it. Never upload
    `mydata/` or anything else.
-3. **Never type a password or log in for the user.** If a site is logged out, ask them to log in.
-4. **When in doubt, keep.** If you can't tell whether something is about the paper, keep it and say so in the
+3. **Take only what the user gives.** Use only the Overleaf projects whose links they give, and only the sources
+   and chats they agree to (step 1). Don't open or list chats of a source they set to `selected` or `none`.
+4. **Never type a password or log in for the user.** If a site is logged out, ask them to log in.
+5. **When in doubt, keep.** If you can't tell whether something is about the paper, keep it and say so in the
    summary; the user reviews the list before anything is sent.
-5. **Record gaps.** Anything you couldn't collect (deleted sessions, a site you couldn't reach, a tool with no
+6. **Record gaps.** Anything you couldn't collect (deleted sessions, a site you couldn't reach, a tool with no
    export) goes into `about.json` → `gaps`, so missing data isn't mistaken for "not used".
 
 ## 1. Ask the user, in one message
 
-1. The paper's title (or its Overleaf link).
+1. **The Overleaf link(s) of the paper.** Ask for every project that holds it, **including the one where the
+   first draft was written** (if the paper was later copied to an arXiv, camera-ready or resubmission project,
+   those links too). Use only these projects; don't search their project list. If they started the paper
+   somewhere else (a Google Doc, a local file, another Overleaf project they don't want to give), note it in
+   `gaps`.
 2. Which coding agents they used while writing it (Claude Code, Codex, Cursor, Copilot, Gemini CLI, Windsurf,
-   Cline, Aider...). Assume they used at least one.
-3. **Which sources the analysis may use.** Show this checklist and let them untick any source (default: all):
+   Cline, Aider...), and **where they ran** (this laptop, a server, a cluster). Before asking, run
+   `python3 -I pipeline/find_sessions.py` and show the hints it found, so they only confirm (section 6a).
+3. **How much to share, per source.** Show this table and let them choose, for each row, **all**, **selected** or
+   **none** (default: all), and for chats **how** (below):
 
    | Source | What it covers |
    |---|---|
-   | `overleaf` | edit history of the paper's Overleaf projects (required: without it there is nothing to analyse) |
+   | `overleaf` | edit history of the projects they linked (required: without it there is nothing to analyse) |
    | `claude.ai` | claude.ai chats and Projects |
    | `chatgpt` | ChatGPT chats and Codex cloud tasks |
    | `claude-code` | Claude Code sessions (terminal, IDE, desktop app, and Claude Code on the web) |
@@ -49,38 +62,53 @@ uploads): https://duke.app.box.com/f/b381de52ca74476dbe81feb0e857347f
    | `cursor` | Cursor chats |
    | `copilot` | VS Code Copilot Chat |
    | `gemini-cli` | Gemini CLI |
-   | `other-agents` | Windsurf, Cline, Roo Code, Continue, Aider and others |
+   | `other-agents` | Windsurf, Cline, Roo Code, Continue, Aider, other chat assistants (Gemini, Perplexity...) |
    | `git` | Git history of the paper's files (GitHub sync, local repos) |
 
-   Don't collect a source they untick. Tell them: text that came from a left-out AI source can only be labeled
-   Human or Unclear, never AI.
-4. **Where agents ran.** Which machines (laptop, servers, clusters, cloud VMs). Before asking, run
-   `python3 -I pipeline/find_sessions.py` and show the hints it found, so they only confirm (section 6a); run it
-   again with `--since <window start>` once the window is known (section 3). Say on which machine you are running
-   and whether it can reach their browser.
-5. Consent: *"Do you agree to let the analysis use your AI chats, coding-agent sessions and the paper's Overleaf
-   and Git history on your computer, and to share the results: the paper's final text with a label for every part,
-   statistics, and the names of co-authors who edited it? Your chats, sessions and histories are not shared. May
-   short excerpts of the paper be quoted in publications?"* If they don't agree, stop.
+   - **all**: you collect everything from the writing period and keep, by code, what is about the paper
+     (section 9).
+   - **selected**: only the chats or sessions the user picks. You never list or open the others.
+   - **none**: not collected.
 
-Record the checklist in `about.json` → `sources` (section 8). Also ask them to log in, in Chrome, to Overleaf,
-claude.ai, ChatGPT and any other AI they allowed, if they haven't. You need a way to run JavaScript in their logged-in Chrome tabs (e.g. Claude in Chrome); if you don't
-have one, write each browser step as a script they paste into the console (Cmd+Option+J / Ctrl+Shift+J), and
-tell them exactly where.
+   **How chats get here** (claude.ai, ChatGPT, other chat assistants); offer what fits their comfort:
+   - **browser**: you run the export in their logged-in browser tab (sections 4, 5). Fastest and most complete.
+   - **computer use**: if you can operate their screen, use the site's own "Export data" button for them.
+   - **export**: they download the official export themselves (claude.ai: Settings → Privacy → Export data;
+     ChatGPT: Settings → Data controls → Export data; both arrive by email as a zip) and put
+     `conversations.json` in `mydata/` (sections 4, 5). With **selected**, you make a pick list (section 5b).
+   - **manual**: they open the chats they choose and paste them into text files in `mydata/manual_chats/`
+     (section 5a). You never see those chats.
+
+   Tell them: text that came from a chat or session that is not given can't be traced, so it is labeled Human
+   (if typed in Overleaf) or Unclear (if pasted), never AI; giving less lowers the AI share, it doesn't hide
+   anything.
+4. Consent: *"Do you agree to let the analysis use, on your computer, what you chose to share (your Overleaf
+   history, AI chats, coding-agent sessions and Git history), and to share the results: the paper's final text
+   with a label for every part, statistics, and the names of co-authors who edited it? Your chats, sessions and
+   histories are not shared. May short excerpts of the paper be quoted in publications?"* If they don't agree,
+   stop.
+
+Record the choices in `about.json` → `sources` (section 8). Ask them to log in, in Chrome, to Overleaf and to
+every chat site they chose to share by **browser**. You need a way to run JavaScript in their logged-in Chrome tabs
+(e.g. Claude in Chrome); if you don't have one, write each browser step as a script they paste into the console
+(Cmd+Option+J / Ctrl+Shift+J), and tell them exactly where.
 
 ## 2. The local bundle
 
-Create the folder `mydata/` **inside the kit folder** (the clone of this repository), on the machine where the
-analysis will run; it stays there. `pipeline/analyze.py` later writes `aiw_work/` beside it. Use exactly this
-layout. Formats are fixed because `pipeline/` reads them. Leave out the files of sources the user
-unticked.
+Create the folder `mydata/` **inside the kit folder** (the clone of this repository), on the user's laptop (the
+machine with their browser); it stays there. `pipeline/analyze.py` later writes `aiw_work/` beside it. Use exactly this
+layout. Formats are fixed because `pipeline/` reads them. Leave out the files of sources the user set to
+`none`.
 
 ```
 mydata/
   about.json                      what you worked out, the answers, consent, gaps (section 8)
   overleaf_<project id>.json      one per Overleaf project (section 3)
-  claude_ai_<org uuid>.json       one per claude.ai account with chats (section 4)
-  chatgpt.json                    ChatGPT chats and Codex cloud tasks (section 5)
+  claude_ai_<org uuid>.json       one per claude.ai account with chats (section 4), or
+  claude_ai_export.json           the official export's conversations.json, as is (renamed)
+  chatgpt.json                    ChatGPT chats and Codex cloud tasks (section 5), or the official export's
+                                  conversations.json, as is (renamed)
+  manual_chats/*.txt              chats the user pasted by hand (section 5a)
   agent_logs/<tool>/<machine>/... coding-agent session files, copied unchanged (section 6); <tool> is one of
                                   claude-code, codex, codex-archived, cursor, copilot, gemini-cli, windsurf,
                                   cline, roo-code, continue, aider
@@ -99,10 +127,8 @@ poll it, so your tool call doesn't time out.
 
 ## 3. Overleaf (in a logged-in overleaf.com tab)
 
-1. **Find the projects.** `GET /user/projects` returns `{projects: [{_id, name, ...}]}`. Take every project whose
-   name contains at least 60% of the title's words (lowercase, ignore "a an the of for and in on to with is are
-   via from by at as"). This finds drafts, copies, and arXiv, camera-ready or resubmission versions. Show the user
-   the list of names in the summary; if the title matches nothing, ask for the Overleaf link.
+1. **The projects** are the ones whose links the user gave (`https://www.overleaf.com/project/<id>`). Don't
+   list or open their other projects.
 2. **History.** For each project: `GET /project/<id>/updates?min_count=50` returns `{updates, nextBeforeTimestamp}`,
    newest first; repeat with `&before=<nextBeforeTimestamp>` until it is absent. Store the updates **oldest
    first**. Each update has `fromV, toV, meta {users, start_ts, end_ts, origin}, pathnames, project_ops`.
@@ -128,14 +154,22 @@ poll it, so your tool call doesn't time out.
 8. **Check** (section 10): the history must start at v0 (`updates[0].fromV == 0`) with no gaps. If it starts
    later, the project's history is hidden (Overleaf's free plan shows only the last 24 hours, and the owner's
    plan is what counts). Tell the user and record it in `gaps`.
+9. **The initial draft.** The check also looks at the earliest project: whether it already held much more than a
+   template at v0, or got a large block of text in one go in its first days (a paste or an upload). Either means
+   the first draft may have been written elsewhere. Ask the user; if it was another Overleaf project, ask for its
+   link and add it; otherwise record where it was written in `gaps`.
 
 **The writing period ("window"):** from 7 days before the first text edit to 7 days after the last, over all
 the projects. A text edit is an update with at least one `i` or `d` segment, ignoring updates whose
 `meta.origin.kind` is `history-resync`. Use this window for everything below.
 
-## 4. claude.ai (in a logged-in claude.ai tab; only if `claude.ai` is allowed)
+## 4. claude.ai (only if `claude.ai` is shared by **browser**)
 
-Claude Code on the web sessions are collected only if `claude-code` is allowed.
+For **export**, put the official export's `conversations.json` in `mydata/` as `claude_ai_export.json` (unchanged;
+it has no edited branches); with **selected**, filter it first (section 5b). For **manual**, see section 5a.
+In a logged-in claude.ai tab:
+
+Claude Code on the web sessions are collected only if `claude-code` is shared.
 
 - `GET /api/organizations` lists the accounts. Use each one whose `capabilities` include `"chat"`; the others are
   API accounts without chats (record them in `gaps`).
@@ -156,7 +190,10 @@ Claude Code on the web sessions are collected only if `claude-code` is allowed.
 - If this fails, the fallback is claude.ai → Settings → Privacy → Export data (emailed; no branches): put the
   conversations from the window into the same structure and note it in `gaps`.
 
-## 5. ChatGPT (in a logged-in chatgpt.com tab; only if `chatgpt` is allowed)
+## 5. ChatGPT (only if `chatgpt` is shared by **browser**)
+
+For **export**, put the official export's `conversations.json` in `mydata/` as `chatgpt_export.json` (unchanged);
+with **selected**, filter it first (section 5b). For **manual**, see section 5a. In a logged-in chatgpt.com tab:
 
 - `GET /api/auth/session` returns `accessToken`; send it as `Authorization: Bearer <token>` on the calls below. Keep
   it inside the page; never print it.
@@ -171,10 +208,46 @@ Claude Code on the web sessions are collected only if `claude-code` is allowed.
 - Fallback: ChatGPT → Settings → Data controls → Export data (emailed zip with `conversations.json`, same
   conversation format); keep the conversations from the window.
 
+## 5a. Chats pasted by hand (`manual`)
+
+The user opens each chat they choose (in any assistant: Claude, ChatGPT, Gemini...), copies it, and pastes it into
+a text file in `mydata/manual_chats/` (any name, `.txt` or `.md`), in this form:
+
+```
+ai: Claude
+date: 2026-01-23 14:05
+title: optional, only for the user
+
+--- user
+(what they wrote, as sent; include pasted drafts)
+--- assistant
+(the reply, in full)
+--- user
+...
+```
+
+- `ai:` which assistant (Claude, ChatGPT, Gemini, ...). `date:` when the chat took place, as exactly as they can
+  (the day is enough; with the time it is better): the analysis orders text by time, so text in an undated chat
+  is placed at the start of the writing period.
+- Copy whole chats, their own messages included: a reply without the prompt that fed it can credit to the AI
+  words the user wrote first.
+- Copy the kit's `manual_chat_template.txt` into `mydata/manual_chats/` for them to fill (one file per chat);
+  don't open the files they fill. `bundle.py check` counts turns and flags files
+  without `--- user` / `--- assistant` lines or a date.
+- All pasted chats count as about the paper (the user chose them).
+
+## 5b. Picking chats from an export or a browser listing (`selected`)
+
+Make the choice without reading the chats: with code, write a pick list **next to** `mydata/`
+(`chats_to_pick.txt`, one line per conversation in the window: `[ ] <id>  <date>  <title>`), ask the user to open
+it and put an `x` in the brackets of the chats to share, then keep exactly the conversations marked `x` (by id,
+with code). Delete the pick list afterwards. All picked chats count as about the paper.
+
 ## 6. Coding-agent sessions (on every machine where an agent ran)
 
-Look in **all** of these that the user allowed, not only the agents they named, on this computer (macOS, Linux or Windows; `~` is
-the home folder):
+For each tool the user shares as **all**, look in all of these, not only the agents they named, on this computer
+(macOS, Linux or Windows; `~` is the home folder). For **selected**, ask which sessions (e.g. the project folders
+under `~/.claude/projects/`) and copy only those, unchanged:
 
 | Tool | Where its sessions are |
 |---|---|
@@ -205,38 +278,33 @@ the home folder):
 
 ## 6a. Servers, clusters and several machines
 
-Sessions stay on the machine where the agent ran; browser data (Overleaf, claude.ai, ChatGPT) can only be read on
-the machine with the user's browser. `python3 -I pipeline/find_sessions.py --since <window since>` lists, with
-counts only: the session stores on this machine; hints of other machines (`Host` entries in `~/.ssh/config`, the
-Claude desktop app's `ssh-*` folders, one per SSH connection it ran Claude Code over, and VS Code / Cursor
-Remote-SSH hosts); and, on a server, traces that a laptop drove agents there (`~/.claude/remote` from the Claude
-desktop app, `~/.vscode-server`, `~/.cursor-server`). For each host it prints the fetch command.
+**Everything comes to the laptop** (the machine with the user's browser), and the analysis runs there. Sessions
+of agents that ran on a server stay on that server until the user downloads them.
 
-- **You run on the laptop, sessions are on a server:** for each host the user confirms, ask before connecting, then
-  run the printed command, e.g.
-  `ssh HOST 'cd ~ && find .claude/projects .codex/sessions .codex/archived_sessions .gemini/tmp -type f -newermt <since> 2>/dev/null | tar czf - -T -' > agent_sessions_HOST.tgz`,
-  extract it to a temporary folder, filter it like local files into `agent_logs/<tool>/<HOST>/`, and delete the
-  archive and the folder. If `ssh` needs a password or a second factor, give the user the command to run in their
-  own terminal instead.
-- **You run on the server, the browser is on the laptop:** you can't reach the browser. Give the user the browser
-  steps (sections 3–5) as scripts to paste into the console of their logged-in tabs on the laptop; they save
-  downloads there. Then ask them to move the downloaded files to `mydata/` on the server, on their own machines
-  only: `scp ~/Downloads/<files> HOST:<path to mydata>/`, or drag them into the folder in VS Code / Cursor
-  Remote-SSH, or the desktop app's file upload. Collect the server's sessions and Git repos directly.
-- **You run on the server, with browser tools that drive the laptop's Chrome** (e.g. the Claude desktop app with
-  Claude in Chrome): the browser steps work, but their downloads land on the laptop; move them to `mydata/` on the
-  server as above.
-- **Results back to the laptop:** if the analysis ran on a server, the user needs `aiw_work/results/` on the laptop
-  to open `label_report.html` and to upload `results.zip`: ask them to copy it (`scp -r HOST:<kit>/aiw_work/results
-  .` and `results.zip`, or download it in VS Code).
-- **`ssh` from Windows PowerShell:** don't redirect binary output (`> file.tgz` corrupts it); run
-  `ssh HOST "<find …> | tar czf ~/agent_sessions.tgz -T -"` and then `scp HOST:agent_sessions.tgz .`.
-- **Several machines:** collect each machine's sessions into `agent_logs/<tool>/<machine>/` and bring everything
-  to **one** machine of the user's (where `mydata/` is), the same way. Run the analysis there once.
+- `python3 -I pipeline/find_sessions.py --since <window since>` lists, with counts only: the session stores on
+  this machine; hints of other machines (`Host` entries in `~/.ssh/config`, the Claude desktop app's `ssh-*`
+  folders, one per SSH connection it ran Claude Code over, and VS Code / Cursor Remote-SSH hosts); and, on a
+  server, traces that a laptop drove agents there (`~/.claude/remote`, `~/.vscode-server`, `~/.cursor-server`).
+  For each host it prints the download command.
+- **Download each server's sessions to the laptop.** For each host the user confirms, ask before connecting, then
+  run the printed command from the laptop, e.g.
+  `ssh HOST 'cd ~ && find .claude/projects .codex/sessions .codex/archived_sessions .gemini/tmp -type f -newermt <since> 2>/dev/null | tar czf ~/agent_sessions.tgz -T -' && scp HOST:agent_sessions.tgz agent_sessions_HOST.tgz && ssh HOST rm ~/agent_sessions.tgz`.
+  If `ssh` needs a password or a second factor, give the user the command to run in their own terminal. Extract
+  the archive to a temporary folder, filter it like local files into `agent_logs/<tool>/<HOST>/`, and delete the
+  archive and the folder. With **selected**, ask the user which session folders (projects) to download instead
+  of the whole store.
+- **If you are running on a server:** you can't reach the user's browser, and the analysis should run on their
+  laptop. Tell the user to start the kit from a coding agent on their laptop (README, "How to take part"); give
+  them the download command above for this server's sessions. If they can't, give them the commands to copy this
+  server's session folders to their laptop (`scp -r HOST:~/.claude/projects ...`) and stop.
+- **`ssh` from Windows PowerShell:** don't redirect binary output (`> file.tgz` corrupts it); use the `scp` form
+  above.
+- **Several machines:** download each one's sessions into `agent_logs/<tool>/<machine>/` on the laptop. Run the
+  analysis there once.
 - Record every machine in `about.json` → `machines` (name, how its data was fetched, or why not) and anything
   unreachable in `gaps`.
 
-## 7. Git history of the paper's files (only if `git` is allowed)
+## 7. Git history of the paper's files (only if `git` is shared)
 
 - **GitHub sync:** for each Overleaf project whose `github_sync.enabled` is true, clone `github_sync.repo` with
   the user's own GitHub access (`gh repo clone` or `git clone`; set `GIT_TERMINAL_PROMPT=0` so it can't hang on
@@ -255,15 +323,19 @@ desktop app, `~/.vscode-server`, `~/.cursor-server`). For each host it prints th
 
 ```json
 {
-  "kit_version": "instructions-2",
+  "kit_version": "instructions-3",
   "collected_by": "<your name and model>",
   "paper": {"title": "", "overleaf_projects": [{"project_id": "", "name": "", "first_edit": "", "last_edit": "",
             "text_edits": 0, "tex_files": [], "github_sync": null}], "text_files": [], "comment_macros": []},
   "consent": {"use_data_locally_and_share_results": true,
               "ok_to_quote_short_excerpts_in_publications": false},
   "contributor": {"name": "", "email": "", "overleaf_id": ""},
-  "sources": {"overleaf": true, "claude.ai": true, "chatgpt": true, "claude-code": true, "codex": true,
-              "cursor": true, "copilot": true, "gemini-cli": true, "other-agents": true, "git": true},
+  "sources": {"overleaf": {"share": "all", "how": "browser"},
+              "claude.ai": {"share": "selected", "how": "manual"},
+              "chatgpt": {"share": "none"},
+              "claude-code": {"share": "all", "how": "files"}, "codex": {"share": "all", "how": "files"},
+              "cursor": {"share": "none"}, "copilot": {"share": "none"}, "gemini-cli": {"share": "none"},
+              "other-agents": {"share": "none"}, "git": {"share": "all", "how": "files"}},
   "machines": [{"name": "this-computer", "role": "analysis runs here", "fetched": "local"}],
   "window": {"since": "YYYY-MM-DD", "until": "YYYY-MM-DD", "rule": "7 days before the first text edit to 7 days after the last"},
   "people": [{"overleaf_name": "", "inserted_chars": 0}],
@@ -277,7 +349,8 @@ desktop app, `~/.vscode-server`, `~/.cursor-server`). For each host it prints th
 }
 ```
 
-- `sources`: the user's checklist from step 1 (`false` = left out; the results say which).
+- `sources`: the user's choices from step 1: `share` is `all`, `selected` or `none`; `how` is `browser`,
+  `computer-use`, `export`, `manual` (chats) or `files` (sessions, Git). The results show this table.
 - `contributor`: the Overleaf name for the user's `overleaf_id`, and their email if they gave it or the page shows
   it (`<meta name="ol-usersEmail">`).
 - `people`: everyone in the Overleaf histories, with the characters they inserted.
@@ -286,7 +359,8 @@ desktop app, `~/.vscode-server`, `~/.cursor-server`). For each host it prints th
 
 ## 9. Keep only what is about the paper (chats, web sessions, Codex tasks, agent sessions)
 
-Decide **with code**, not by reading:
+This applies to sources shared as **all**. Chats and sessions the user picked (**selected**, **manual**) are kept
+as they are. Decide **with code**, not by reading:
 
 - Paper text = all text inserted in any Overleaf update, plus the final text of every `.tex` file. Leave out
   `.bib`, `.sty`, `.cls` and `.bst` files: their boilerplate (venue names, URLs) also appears in unrelated chats.
@@ -351,12 +425,14 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
 
 ## 12. Review and upload
 
-1. Tell the user, in a few lines: the Overleaf projects found, the window, the sources used and left out, how many
+1. Tell the user, in a few lines: the Overleaf projects used and whether the first draft is in them, the
+   window, each source's choice (all / selected / none, and how), how many
    chats, web sessions, Codex tasks and agent session files were kept or left out (per tool and machine), the Git
    repos, the gaps, and the headline shares from `aiw_work/results/SUMMARY.md`. Point them to `mydata_REVIEW.txt`
    and to **`aiw_work/results/`, which is exactly what will be sent**: `MANIFEST.txt` lists every file with its
    size and SHA-256, and `label_report.html` shows the paper colored by label. Change what they ask (for example
-   untick a source, set it to `false` in `about.json` → `sources` and run `analyze.py` again).
+   leave out a source: set its `share` to `none` in `about.json` → `sources`, remove its files, and run
+   `analyze.py` again).
 2. When they approve, upload `aiw_work/results.zip` (only that file) at the Box link (it asks for their email). If
    you can't attach files in the browser, ask them to drag it there. Then tell them what was uploaded and when.
 3. `mydata/` and `aiw_work/` stay on their machine. They may delete them, or keep them in case of follow-up

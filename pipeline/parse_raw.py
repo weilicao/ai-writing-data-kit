@@ -10,6 +10,7 @@ Outputs
   chat_conversations.csv      one row per conversation with an on/off-topic flag
 """
 import csv
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -167,6 +168,8 @@ def bundle_sources(projects):
                 notes.append(f"{path}: left out (the contributor did not allow claude.ai)")
                 continue
             d = json.load(open(full))
+            if isinstance(d, list):  # the official export's conversations.json, as is
+                d = {"conversations": d}
             r, c = readers.claude_ai_rows(d.get("conversations") or [], lambda conv: True)
             rows += r
             convs += c
@@ -181,16 +184,29 @@ def bundle_sources(projects):
             notes.append(f"{path}: {len(d.get('conversations') or [])} conversations, "
                          f"{len(d.get('code_sessions') or [])} Claude Code web sessions ({len(web)} messages), "
                          f"{sum(len((p or {}).get('docs') or []) for p in (d.get('projects') or {}).values())} project docs")
-        elif path == "chatgpt.json":
+        elif path.startswith("chatgpt") and path.endswith(".json"):
             if not settings.allowed("chatgpt"):
                 notes.append(f"{path}: left out (the contributor did not allow ChatGPT)")
                 continue
             d = json.load(open(full))
+            if isinstance(d, list):  # the official export's conversations.json, as is
+                d = {"conversations": d}
             r, c = readers.chatgpt_rows(d.get("conversations") or [], lambda conv: True)
             rows += r
             convs += c
             if d.get("codex_tasks"):
-                notes.append(f"chatgpt.json: {len(d['codex_tasks'])} Codex cloud tasks NOT read (format not seen yet)")
+                notes.append(f"{path}: {len(d['codex_tasks'])} Codex cloud tasks NOT read (format not seen yet)")
+    # chats the contributor pasted by hand (they chose them: no relatedness filter)
+    since = ((S.get("about") or {}).get("window") or {}).get("since") or "2000-01-01"
+    r, c, n = readers.manual_chat_rows(S.inp, readers.manual_time(since, None) or datetime(2000, 1, 1, tzinfo=timezone.utc))
+    ok = lambda src: settings.allowed(settings.checklist_source(src))  # noqa: E731
+    left = sorted({x["source"] for x in r if not ok(x["source"])})
+    if left:
+        notes.append("hand-pasted chats left out (source not allowed by the contributor): " + ", ".join(left))
+    keep = {(x["source"], x["conversation_id"]) for x in r if ok(x["source"])}
+    rows += [x for x in r if (x["source"], x["conversation_id"]) in keep]
+    convs += [x for x in c if (x["source"], x["id"]) in keep]
+    notes += n
     agent, n = readers.agent_log_rows(S.inp)
     left = sorted({r["source"] for r in agent if not settings.allowed(settings.agent_source(r["source"]))})
     agent = [r for r in agent if settings.allowed(settings.agent_source(r["source"]))]
@@ -224,7 +240,10 @@ def bundle_sources(projects):
                           "created_at": min(r["created_at"] for r in rs), "n_messages": len(rs), "paper_related": True})
     for c in convs:
         rs = by_conv.get((c["source"], c["id"]), [])
-        why = test("\n".join([r["text"] for r in rs] + [a["content"] or "" for r in rs for a in r["attachments"]]))
+        if c["id"].startswith("manual-") or settings.selected(settings.checklist_source(c["source"])):
+            why = "chosen by the contributor"
+        else:
+            why = test("\n".join([r["text"] for r in rs] + [a["content"] or "" for r in rs for a in r["attachments"]]))
         c["paper_related"] = bool(why)
         c["related_by"] = why
         for r in rs:
