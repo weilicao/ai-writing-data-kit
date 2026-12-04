@@ -187,6 +187,17 @@ def main():
     lines += [f"| {r['block']} | {r['label']} | {r['units']} | {float(r['share']):.1%} |"
               for r in csv.DictReader(open(os.path.join(out, "level_summary.csv")))
               if r["level"] == "sentence" and r["label"] != "(group total)" and r["share"]]
+    sents = list(csv.DictReader(open(os.path.join(out, "level_sentences.csv"))))
+    body = [r for r in sents if r["block"] == "Body" and r["group"] not in ("Template", "Excluded")]
+    n = sum(int(r["counted"]) for r in body) or 1
+    lines += ["", "## AI-drafted sentences: what the person gave the AI (main text)", "",
+              "notes or content: bullet points, an outline, facts, data or comments the person typed in their last "
+              "messages before the AI output; instruction only: otherwise; no prompt found: the AI output is not in "
+              "the data.", "", "| prompt input | sentences | share of words |", "|---|---|---|"]
+    for kind in ("notes or content", "instruction only", "no prompt found"):
+        sel = [r for r in body if r.get("prompt_input") == kind]
+        if sel:
+            lines.append(f"| {kind} | {len(sel)} | {sum(int(r['counted']) for r in sel) / n:.1%} |")
     left, picked = about["analysis"]["sources_left_out"], about["analysis"]["sources_selected"]
     lines += ["", "## Sources", "", "| source | given |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in about["analysis"]["sources"].items()]

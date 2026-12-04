@@ -15,6 +15,26 @@ version reached is the first draft.
               content-word order ratio >= 0.35
 Sentences with fewer than 4 words are not traced (their first draft is themselves).
 
+The rewrite step (T3 only; approved 2026-12-04): when the chain stops at an AI output (a chat reply or agent-session
+message), the person's own text that the AI was asked to rewrite is the first draft. The AI sentence's 3-grams are
+compared with every sentence, and every pair of consecutive sentences, that the person sent earlier in that
+conversation (prompts and attached documents; the reply's branch when the chat has branches). If one holds
+>= REWRITE (30%) of them and >= 30% of its own 3-grams are in the AI sentence (so a long reference entry or a page of
+notes that happens to share a phrase is not a draft), the chain steps to it (to the better sentence of a pair) and goes on from there as usual,
+so text the person had pasted from an earlier AI output still ends at that output. A few keywords or a half sentence
+do not reach 30%: they stay prompt input (below), and the sentence stays AI-drafted.
+
+What the person gave the AI (prompt_input; for AI-drafted sentences): the AI output that drafted the sentence (the
+last AI output in the chain, or, for an AI first draft first seen in Overleaf, the reply most of its AI words came
+from), and the person's typed words in their last PROMPT_TURNS (3) messages before it (messages under 5 words, such
+as "yes", are included but not counted; a long agent session would otherwise make every fact "given"): prompt text, minus text that first appeared in an
+AI output (pasted back) and minus paper drafts (attachments, or pastes of >= 8,000 characters or with
+\\documentclass). Against the AI first draft:
+  notes or content   >= 3 shared facts (numbers, or distinctive words in < 5% of final sentences) or >= 10% of its
+                     3-grams: bullet points, an outline, facts, data, a table, comments passed on
+  instruction only   otherwise (the content came from the paper draft or files the AI saw, or from the AI)
+  no prompt found    the AI output is not in the data (e.g. an AI Git commit)
+
 The first draft is labeled from its words, like a final unit (scripts/labels.py), but with three outcomes:
   AI if its AI words >= 50%, else Human if Human >= Unclear, else Unclear (Template / Excluded when it has only those).
 Words of an Overleaf or commit version take the 6-gram origin of match_provenance.py (earliest event); a message
@@ -47,6 +67,17 @@ SENT_SPLIT = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)(?<!\bet al)(?<!\bFig)(
 COMMENT = re.compile(r"(?m)(?<!\\)%.*$")
 TEX = re.compile(r"\.tex$", re.I)
 FD_GROUPS = ["AI", "Human", "Unclear", "Template", "Excluded"]
+REWRITE = 0.3        # rewrite step: share of the AI sentence's 3-grams found in the person's earlier text
+NOTES_REUSE = 0.1    # prompt_input: share of the AI first draft's 3-grams found in the person's typed words
+NOTES_FACTS = 3      # ... or this many shared facts
+RARE = 0.05          # a distinctive word is in fewer than this share of final sentences
+DRAFT_CHARS = 8000   # a paste this long is a paper draft, not typed input
+PROMPT_TURNS = 3     # prompt_input looks at the person's last this many messages before the AI output
+PROMPT_MIN_WORDS = 5 # ... counting only messages of at least this many words
+STOP = set("""a an the and or but if of to in on for with by from as at into onto over under than then that this these
+those it its is are was were be been being has have had do does did not no can could may might will would should
+we our us they their them he she his her you your i my me which who whom whose what when where how why also such
+both each all any some more most other only same so very just via per while whereas there here e g i e et al""".split())
 
 
 def iso(ts):
@@ -75,10 +106,11 @@ def strip_comments(text):
     return "".join(out) + text[pos:]
 
 
-def split(text):
-    """Sentences of a text as word lists (comments and comment macros dropped, LaTeX masked)."""
+def split(text, tex=True):
+    """Sentences of a text as word lists (LaTeX masked; in .tex text, comments and comment macros dropped: in a chat
+    message a % is usually a percent sign, so nothing is dropped)."""
     out = []
-    for part in SENT_SPLIT.split(strip_comments(text)):
+    for part in SENT_SPLIT.split(strip_comments(text) if tex else text):
         w = [x for x, _, _ in mp.tokenize(part)]
         if len(w) >= 3:
             out.append(w)
@@ -150,14 +182,14 @@ def build_versions(S):
         t = mp.to_ts(m["created_at"])
         ev = f"{m['source']}:{m['conversation_id']}:{m['message_id']}"
         if m["role"] == "user":
-            for w in split(m["text"]):
+            for w in split(m["text"], tex=False):
                 V.add(w, t, "prompt", f"human:{me}:chat-prompt", ev)
             for a in m["attachments"]:
-                for w in split(a["content"] or ""):
+                for w in split(a["content"] or "", tex=False):
                     V.add(w, t, "attachment", f"human:{me}:chat-attachment", ev)
         else:
             label = m.get("label") or ("ai:claude" if m["source"] == "claude.ai" else "ai:chatgpt")
-            for w in split(m["text"]):
+            for w in split(m["text"], tex=False):
                 V.add(w, t, "message", label, ev)
     return V
 
@@ -177,8 +209,9 @@ def similar(x, y, level):
     return 0
 
 
-def trace(V, start, level):
-    """Chain of (version id, score) from the final sentence back to its first draft."""
+def trace(V, start, level, rewrite=None):
+    """Chain of (version id, score[, "rewrite"]) from the final sentence back to its first draft; rewrite(version id)
+    gives the rewrite step from an AI output, or None."""
     x = {"w": start, "g3": grams3(start), "c": rt.content(start), "t": float("inf")}
     chain = []
     while True:
@@ -193,7 +226,7 @@ def trace(V, start, level):
         best = None
         for i in cand:
             y = V.rows[i]
-            if y["t"] >= x["t"] or (chain and i == chain[-1][0]):
+            if y["t"] >= x["t"] or any(i == c[0] for c in chain):
                 continue
             if level != "T3" and cand[i] / len(x["g3"]) < THRESHOLDS[level]:
                 continue
@@ -201,9 +234,117 @@ def trace(V, start, level):
             if s and (best is None or (s, -y["t"]) > (best[1], -V.rows[best[0]]["t"])):
                 best = (i, s)
         if best is None:
-            return chain
+            r = rewrite(chain[-1][0]) if rewrite and chain else None
+            if r is None or any(i == r[0] for i, *_ in chain):
+                return chain
+            best = r
         chain.append(best)
         x = V.rows[best[0]]
+
+
+class Prompts:
+    """The person's messages before each AI output, in the same conversation (on the output's branch)."""
+
+    def __init__(self, S):
+        self.M, by_conv = {}, defaultdict(list)
+        for m in mp.load_jsonl("chat_messages.jsonl"):
+            if not m["created_at"] or (not m.get("paper_related", True) and S.get("relevance_filter", True)):
+                continue
+            ev = f"{m['source']}:{m['conversation_id']}:{m['message_id']}"
+            self.M[ev] = m
+            by_conv[(m["source"], m["conversation_id"])].append(ev)
+        self.by_conv = {k: sorted(v, key=lambda e: (mp.to_ts(self.M[e]["created_at"]), self.M[e].get("index") or 0))
+                        for k, v in by_conv.items()}
+        self._ctx = {}
+
+    def is_ai_output(self, ev):
+        m = self.M.get(ev)
+        return bool(m) and m["role"] == "assistant"
+
+    def context(self, ev, last=None):
+        """[(part text, is a paper draft)] the person sent before AI output ev, oldest first; with last=n only their
+        last n messages that have PROMPT_MIN_WORDS words or more (shorter ones, such as "yes" or "continue", are
+        kept but not counted)."""
+        if (ev, last) in self._ctx:
+            return self._ctx[(ev, last)]
+        m = self.M[ev]
+        key = (m["source"], m["conversation_id"])
+        if m.get("parent_id"):
+            prefix = f"{m['source']}:{m['conversation_id']}:"
+            chain, c = [], self.M.get(prefix + m["parent_id"])
+            while c:
+                chain.append(c)
+                c = self.M.get(prefix + c["parent_id"]) if c.get("parent_id") else None
+            before = list(reversed(chain))
+        else:
+            evs = self.by_conv[key]
+            before = [self.M[e] for e in evs[:evs.index(ev)]]
+        before = [u for u in before if u["role"] == "user"]
+        if last:
+            n, k = 0, len(before)
+            while k and n < last:
+                k -= 1
+                n += len(mp.tokenize(before[k]["text"] or "")) >= PROMPT_MIN_WORDS or bool(before[k]["attachments"])
+            before = before[k:]
+        out = []
+        for u in before:
+            if u["role"] != "user":
+                continue
+            t = u["text"] or ""
+            out.append((t, len(t) >= DRAFT_CHARS or "\\documentclass" in t))
+            out += [(a.get("content") or "", True) for a in u["attachments"]]
+        self._ctx[(ev, last)] = out
+        return out
+
+
+def rewrite_step(V, P):
+    """The rewrite step from AI output version i: (version id, score, "rewrite") or None."""
+    def step(i):
+        y = V.rows[i]
+        if y["kind"] != "message" or not P.is_ai_output(y["event"]):
+            return None
+        best = None
+        for text, _ in P.context(y["event"]):
+            sents = split(text, tex=False)
+            for j, z in enumerate(sents):
+                for zz in (z, z + sents[j + 1]) if j + 1 < len(sents) else (z,):
+                    gz = grams3(zz)
+                    shared = len(y["g3"] & gz)
+                    sc = shared / len(y["g3"])
+                    if sc < REWRITE or shared / len(gz) < REWRITE:
+                        continue
+                    # a pair steps to its better sentence
+                    w = z if len(zz) == len(z) else max((z, sents[j + 1]), key=lambda q: len(y["g3"] & grams3(q)))
+                    vid = V.key.get(tuple(w))
+                    if vid is None or V.rows[vid]["t"] >= y["t"]:
+                        continue
+                    if best is None or (sc, -V.rows[vid]["t"]) > (best[1], -V.rows[best[0]]["t"]):
+                        best = (vid, round(sc, 4), "rewrite")
+        return best
+    return step
+
+
+def prompt_input(draft, ev, P, origin, rare, S):
+    """What the person gave the AI for an AI first draft (words) written by AI output ev: (kind, reuse, facts)."""
+    if not ev or ev not in P.M:
+        return "no prompt found", "", ""
+    k = mp_k()
+    typed = []
+    for text, is_draft in P.context(ev, PROMPT_TURNS):
+        if is_draft:
+            continue
+        ws = [w for w, _, _ in mp.tokenize(text)]
+        pasted = [False] * len(ws)
+        for a in range(len(ws) - k + 1):
+            o = origin.get(tuple(ws[a:a + k]))
+            if o and lb.word_label({"cat": "ai" if o[1].startswith("ai:") else "human", "label": o[1]}, S)[0] == "AI":
+                pasted[a:a + k] = [True] * k
+        typed += [w for w, p in zip(ws, pasted) if not p]
+    g3 = grams3(draft)
+    reuse = len(g3 & grams3(typed)) / len(g3) if g3 and typed else 0.0
+    facts = {w for w in draft if (w.isdigit() or w in rare) and w not in STOP} & set(typed)
+    kind = "notes or content" if len(facts) >= NOTES_FACTS or reuse >= NOTES_REUSE else "instruction only"
+    return kind, round(reuse, 3), len(facts)
 
 
 def fd_group(labels_, S):
@@ -224,12 +365,15 @@ def main():
     for w in csv.DictReader(open(os.path.join(A, "level_words.csv"))):
         words[w["sentence"]].append(w)
     V = build_versions(S)
+    P = Prompts(S)
+    step = rewrite_step(V, P)
 
     traced = {}
     for level in THRESHOLDS:
         for s in sents:
             ws = [x for x, _, _ in mp.tokenize(" ".join(w["word"] for w in words[s["id"]]))]
-            traced[(s["id"], level)] = trace(V, ws, level) if len(ws) >= MIN_WORDS else None
+            traced[(s["id"], level)] = (trace(V, ws, level, step if level == "T3" else None)
+                                        if len(ws) >= MIN_WORDS else None)
 
     # label each first draft from its words: 6-gram origins for Overleaf / commit versions
     events = mp.build_events()
@@ -240,6 +384,33 @@ def main():
         w = V.rows[i]["w"]
         wanted |= {tuple(w[j:j + mp_k()]) for j in range(len(w) - mp_k() + 1)}
     origin = cache(wanted)
+
+    # the AI output that drafted each AI first draft, and the person's typed words before it
+    raw_of = {settings.event_name(e): e for e in P.M}
+    ai_ev = defaultdict(Counter)
+    for s in sents:
+        for w in words[s["id"]]:
+            if w["ai_event"]:
+                ai_ev[s["id"]][raw_of.get(w["ai_event"], w["ai_event"])] += 1
+
+    def drafting_output(sid, chain):
+        for i, *_ in reversed(chain or []):
+            if V.rows[i]["kind"] == "message" and P.is_ai_output(V.rows[i]["event"]):
+                return V.rows[i]["event"]
+        return ai_ev[sid].most_common(1)[0][0] if ai_ev[sid] else ""
+
+    drafter = {key: drafting_output(key[0], c) for key, c in traced.items()}
+    need = set()
+    for ev in set(drafter.values()):
+        if ev in P.M:
+            for text, is_draft in P.context(ev, PROMPT_TURNS):
+                if not is_draft:
+                    w = [x for x, _, _ in mp.tokenize(text)]
+                    need |= {tuple(w[j:j + mp_k()]) for j in range(len(w) - mp_k() + 1)}
+    origin_p = cache(need)
+    finals = [[x for x, _, _ in mp.tokenize(s["text"])] for s in sents]
+    df = Counter(w for f in finals for w in set(f))
+    rare = {w for w, c in df.items() if c < RARE * len(finals)}
 
     def version_group(i):
         r = V.rows[i]
@@ -264,12 +435,23 @@ def main():
                 # too short to trace, or nothing earlier qualifies: the sentence's own word labels
                 first, steps, flabel = None, [], "untraced"
                 fg = fd_group([w_label_to_prov(w, S) for w in words[s["id"]]], S)
+            ev = drafter[(s["id"], level)]
+            if fg == "AI":
+                draft = first["w"] if first else finals[sents.index(s)]
+                kind, reuse, facts = prompt_input(draft, ev, P, origin_p, rare, S)
+            else:
+                kind, reuse, facts = "", "", ""
             rows.append(OrderedDict(
                 sentence=s["id"], block=s["block"], section=s["section"], words=s["words"], counted=s["counted"],
                 threshold=level, first_draft_group=fg,
                 first_draft_label=flabel, first_draft_event=settings.event_name(first["event"]) if first else "",
                 first_draft_time=iso(first["t"]) if first else "", first_draft_kind=first["kind"] if first else "",
-                steps=len(steps), chain=" <- ".join(f"{settings.event_name(V.rows[i]['event'])}@{sc:.2f}" for i, sc in steps),
+                steps=len(steps),
+                chain=" <- ".join(f"{settings.event_name(V.rows[c[0]]['event'])}@{c[1]:.2f}"
+                                  + (" (rewrite)" if len(c) > 2 else "") for c in steps),
+                rewrite=int(any(len(c) > 2 for c in steps)),
+                ai_output=settings.event_name(ev) if ev else "",
+                prompt_input=kind, prompt_reuse=reuse, prompt_facts=facts,
                 # with "redact" (shared results) the first draft is not quoted: it is chat or Overleaf-history text
                 first_draft_text=(" ".join(first["w"]) if first and not S.get("redact")
                                   else f"[{first['kind']} text, not shared]" if first else ""),
@@ -286,6 +468,12 @@ def main():
         for r in sel:
             fd[r["first_draft_group"]] += int(r["counted"])
         print(level, "Body first drafts:", {g: round(v / n, 3) for g, v in fd.most_common()})
+        pi = Counter()
+        for r in sel:
+            if r["prompt_input"]:
+                pi[r["prompt_input"]] += int(r["counted"])
+        print(level, "  AI-drafted, prompt input:", {k: round(v / n, 3) for k, v in pi.most_common()},
+              " rewrite steps:", sum(int(r["rewrite"]) for r in sel))
 
 
 def mp_k():

@@ -9,7 +9,10 @@ Sentence level (sentence_label below): who drafted the sentence, and whether som
   AI, human-edited   the same, but words were replaced or added, and the sentence holds words that are not AI
                      (typed or pasted by a person) or AI words a person retyped (authorship entangled: "homogeneous"
                      mixed text); a difference made only of other AI words (outputs merged, or revised by AI) is AI
-  Human, AI-edited   the first draft (DIRECTION_THRESHOLD) is a person's and AI words are >= 15%
+  Human, AI-edited   the first draft (DIRECTION_THRESHOLD) is a person's and AI words are >= 15%. A person's first
+                     draft includes text they sent the AI to rewrite (first_draft.py, rewrite step); bullet points,
+                     facts or data in a prompt do not make the draft theirs (the AI chose the wording): they are
+                     recorded as prompt_input, not in the label (approved 2026-12-04)
   Human              AI words < 15% and Human >= Unclear (writer: the person with most Human words)
   Unclear            AI words < 15% and Unclear > Human
   Template/Excluded  only template or excluded words (left out of shares)
