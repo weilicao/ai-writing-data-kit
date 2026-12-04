@@ -4,7 +4,8 @@
 
 Reads mydata/ (the collected bundle; it never leaves the machine), works in aiw_work/ (default: next to mydata),
 and writes aiw_work/results/ and aiw_work/results.zip: the only things to upload. Runs, in order: the bundle
-check, parse, provenance, sentences, word breakdown, levels, first drafts, relevance, and make_results (with
+check, parse, provenance, sentences, word breakdown, levels, first drafts, relevance, the colored PDF of the paper
+(label_pdf.py; skipped without LaTeX), and make_results (with
 conversation titles redacted and a leak check). Standard library only; Python >= 3.9.
 """
 import argparse
@@ -16,7 +17,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STEPS = ["parse_raw.py", "match_provenance.py", "explain_edits.py", "word_breakdown.py", "levels.py",
-         "first_draft.py", "sentence_labels.py", "check_relevance.py", "make_results.py"]
+         "first_draft.py", "sentence_labels.py", "check_relevance.py", "label_pdf.py", "make_results.py"]
 
 
 def main():

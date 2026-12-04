@@ -29,8 +29,9 @@ to my Duke Box folder, where only I can see it.
 - **What I receive** is only `results.zip`: the final text of your paper with a label for every word (AI, human
   or unclear, and where it came from) and every sentence (AI, AI edited by a person, a person's draft edited by AI,
   human or unclear); for each sentence, who wrote its first version and, if the AI did, whether your prompt gave it
-  notes or content (bullet points, facts, data) or only an instruction (counts only, never the prompt's text); a
-  report by section and paragraph, and for captions and tables; statistics per label; `about.json` (which sources
+  notes or content (bullet points, facts, data) or only an instruction (counts only, never the prompt's text); your
+  paper as a PDF with every sentence highlighted by its label (compiled from your final source, with comments and
+  notes left out); a report by section and paragraph, and for captions and tables; statistics per label; `about.json` (which sources
   were used or left out, and any gaps); and the check report (counts and names only).
 - **What never leaves your computer:** your chats, your coding-agent sessions, and the Overleaf and Git
   histories. Chats appear in the results only under neutral names ("claude.ai conversation 12"), never by title or
@@ -39,7 +40,7 @@ to my Duke Box folder, where only I can see it.
   the paper's final text) is in the analysis results; any overlap in `about.json`'s notes, which your agent writes,
   is shown to you to review.
 - **See exactly what will be sent:** the folder `aiw_work/results/` is the upload, unzipped. `MANIFEST.txt` lists
-  every file, and `label_report.html` shows your paper colored by label. Open them before you approve.
+  every file, and `label_report.html` and `label_pdf.pdf` show your paper colored by label. Open them before you approve.
 - Your agent works through files and looks only at counts, so the chats and sessions don't pass through its model
   either.
 

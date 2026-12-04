@@ -104,6 +104,7 @@ layout. Formats are fixed because `pipeline/` reads them. Leave out the files of
 mydata/
   about.json                      what you worked out, the answers, consent, gaps (section 8)
   overleaf_<project id>.json      one per Overleaf project (section 3)
+  paper_source.zip                the final project's source as Overleaf downloads it (section 3.10)
   claude_ai_<org uuid>.json       one per claude.ai account with chats (section 4), or
   claude_ai_export.json           the official export's conversations.json, as is (renamed)
   chatgpt.json                    ChatGPT chats and Codex cloud tasks (section 5), or the official export's
@@ -158,6 +159,13 @@ poll it, so your tool call doesn't time out.
    template at v0, or got a large block of text in one go in its first days (a paste or an upload). Either means
    the first draft may have been written elsewhere. Ask the user; if it was another Overleaf project, ask for its
    link and add it; otherwise record where it was written in `gaps`.
+
+10. **The paper's source, for the colored PDF.** The results include the paper compiled as a PDF with every
+   sentence highlighted by its label; for its figures and style files the analysis needs the source of the
+   **latest** project (the one with the final text). In the Overleaf tab, open
+   `https://www.overleaf.com/project/<id>/download/zip` (the project menu's Download → Source), and move the
+   downloaded zip from the Downloads folder to `mydata/paper_source.zip`, unopened. If the user would rather not,
+   leave it out: the PDF is then made from the .tex files alone, with grey boxes for figures.
 
 **The writing period ("window"):** from 7 days before the first text edit to 7 days after the last, over all
 the projects. A text edit is an update with at least one `i` or `d` segment, ignoring updates whose
@@ -420,6 +428,11 @@ review": show the user those fields before they approve. If the check fails, `re
 the study contact with the file names and counts from `SUMMARY.md` (no text), which they send themselves.
 If the bundle check (section 10) reports problems, `analyze.py` stops; fix them first.
 
+The colored PDF (`label_pdf.pdf`, `label_pdf_words.pdf`) needs LaTeX on this machine (`latexmk` or `pdflatex`, e.g.
+TeX Live or MacTeX). Without it, or if the paper doesn't compile, the PDF is skipped and everything else goes on;
+tell the user, and if they want to see it, they can upload `aiw_work/analysis/label_pdf/` to Overleaf as a new
+project and compile it there (it isn't sent). Don't install LaTeX without asking: it is a large download.
+
 If a step fails on a format difference in a file you wrote, fix that file's format to match this document and run
 again. Don't change `pipeline/`; if it fails anyway, record the error message (not data) in `notes`.
 
@@ -430,7 +443,8 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
    chats, web sessions, Codex tasks and agent session files were kept or left out (per tool and machine), the Git
    repos, the gaps, and the headline shares from `aiw_work/results/SUMMARY.md`. Point them to `mydata_REVIEW.txt`
    and to **`aiw_work/results/`, which is exactly what will be sent**: `MANIFEST.txt` lists every file with its
-   size and SHA-256, and `label_report.html` shows the paper colored by label. Change what they ask (for example
+   size and SHA-256, `label_report.html` shows the paper colored by label, and `label_pdf.pdf` is the paper itself, compiled, with
+   every sentence highlighted by its label (`label_pdf_words.pdf`: by word). Change what they ask (for example
    leave out a source: set its `share` to `none` in `about.json` → `sources`, remove its files, and run
    `analyze.py` again).
 2. When they approve, upload `aiw_work/results.zip` (only that file) at the Box link (it asks for their email). If

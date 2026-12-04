@@ -4,6 +4,7 @@ Only these files go in (an allowlist; nothing else from <data> is copied):
   the labeled final paper                  level_words.csv, level_ngrams.csv, level_sentences.csv
   per-label stats                          level_summary.csv, word_breakdown.csv
   section, paragraph and sentence report   label_report.html
+  the paper as a PDF, colored by label     label_pdf.pdf (sentences), label_pdf_words.pdf (words), if LaTeX ran
   first drafts                             first_drafts.csv, first_draft_transitions.csv, first_draft_summary.md
   relevance check                          relevance_report.md, suspicious_matches.csv
   about.json                               from the bundle, plus the sources used and left out
@@ -35,7 +36,7 @@ import readers  # noqa: E402
 import settings  # noqa: E402
 
 FILES = ["level_words.csv", "level_ngrams.csv", "level_sentences.csv", "level_summary.csv", "word_breakdown.csv",
-         "label_report.html", "first_drafts.csv", "first_draft_transitions.csv", "first_draft_summary.md", "relevance_report.md", "suspicious_matches.csv"]
+         "label_report.html", "label_pdf.pdf", "label_pdf_words.pdf", "first_drafts.csv", "first_draft_transitions.csv", "first_draft_summary.md", "relevance_report.md", "suspicious_matches.csv"]
 WORD = re.compile(r"[a-z0-9]+")
 N = 8
 CAVEAT = ("Text that came from a chat or session that was not given (a source left out, or a chat not selected) "
@@ -109,6 +110,8 @@ def leak_check(S, out):
               if len((r.get("title") or "").split()) >= 3} if S.get("redact") else set()
     hits, notes = Counter(), Counter()
     for f in sorted(os.listdir(out)):
+        if f.endswith(".pdf"):  # compiled from the final .tex alone, comments and notes switched off (label_pdf.py)
+            continue
         found = sum(len(runs(x) & private) for x in pieces(os.path.join(out, f)))
         found += sum(any(t == x.strip() for x in pieces(os.path.join(out, f))) for t in titles)
         # about.json and the check report are written during collection, often by an agent whose own session is in
@@ -179,7 +182,9 @@ def main():
     lines = [f"# Results: {S.title}", "",
              "What this folder holds: the final paper text with a label for every word and sentence, the "
              "per-label shares, the first-draft analysis, the relevance check, about.json and the bundle "
-             "check. It holds no chat, session or Overleaf-history text (see the leak check below).", "",
+             "check, and (if LaTeX is installed) the paper compiled as a PDF with every sentence or word highlighted "
+             "by its label (label_pdf.pdf, label_pdf_words.pdf; LaTeX comments and notes are not printed). It holds "
+             "no chat, session or Overleaf-history text (see the leak check below).", "",
              "## Word labels", "", "| block | group | share |", "|---|---|---|"]
     lines += [f"| {r['block']} | {r['group']} | {float(r['share']):.1%} |" for r in rows
               if r["category"] == "(group total)" and r["share"]]
