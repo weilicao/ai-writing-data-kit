@@ -104,7 +104,7 @@ layout. Formats are fixed because `pipeline/` reads them. Leave out the files of
 mydata/
   about.json                      what you worked out, the answers, consent, gaps (section 8)
   overleaf_<project id>.json      one per Overleaf project (section 3)
-  paper_source.zip                the final project's source as Overleaf downloads it (section 3.10)
+  paper_source_<project id>.zip   each project's source as Overleaf downloads it (section 3.10)
   claude_ai_<org uuid>.json       one per claude.ai account with chats (section 4), or
   claude_ai_export.json           the official export's conversations.json, as is (renamed)
   chatgpt.json                    ChatGPT chats and Codex cloud tasks (section 5), or the official export's
@@ -161,11 +161,12 @@ poll it, so your tool call doesn't time out.
    link and add it; otherwise record where it was written in `gaps`.
 
 10. **The paper's source, for the colored PDF.** The results include the paper compiled as a PDF with every
-   sentence highlighted by its label; for its figures and style files the analysis needs the source of the
-   **latest** project (the one with the final text). In the Overleaf tab, open
-   `https://www.overleaf.com/project/<id>/download/zip` (the project menu's Download → Source), and move the
-   downloaded zip from the Downloads folder to `mydata/paper_source.zip`, unopened. If the user would rather not,
-   leave it out: the PDF is then made from the .tex files alone, with grey boxes for figures.
+   sentence highlighted by its label; for its figures and style files the analysis needs the project's source.
+   For each project, in the Overleaf tab, `fetch("/project/<id>/download/zip", {credentials: "include"})` (the
+   project menu's Download → Source; a zip of a few MB) and save it as a download named
+   `paper_source_<id>.zip`, as in section 2; move it into `mydata/`, unopened. The analysis uses the one of the
+   project it analyses (the one with the most edits). If the user would rather not, leave them out: the PDF is
+   then made from the .tex files alone, with grey boxes for figures.
 
 **The writing period ("window"):** from 7 days before the first text edit to 7 days after the last, over all
 the projects. A text edit is an update with at least one `i` or `d` segment, ignoring updates whose

@@ -3,8 +3,8 @@
     python3 -I scripts/label_pdf.py [--data <folder>] [--by sentence|word|both] [--style highlight|text]
                                     [--no-compile] [--project <full source folder>]
 
-Copies the paper's full source (--project, or else mydata/paper_source.zip: Overleaf's "Download Source" of the
-final project, with its figures and style files) and the paper's final files (parsed/final/) on top of it to
+Copies the paper's full source (--project, or else mydata/paper_source_<project id>.zip: Overleaf's "Download
+Source" of the analysed project, with its figures and style files) and the paper's final files (parsed/final/) on top of it to
 analysis/label_pdf/, rewrites the main .tex and compiles it (latexmk, or pdflatex + bibtex), giving
 analysis/label_pdf.pdf (--by word: label_pdf_words.pdf). Only the text changes: a run of words with the same label
 is wrapped in a color macro; layout, math, citations and figures are the paper's own.
@@ -201,9 +201,11 @@ def summary_page(S, kind, legend_items):
 
 
 def source_zip(S):
-    """mydata/paper_source.zip (Overleaf's Download Source of the final project), unzipped to analysis/; or None."""
-    z = os.path.join(S.inp, "paper_source.zip")
-    if not os.path.exists(z):
+    """The analysed project's source as Overleaf downloads it (mydata/paper_source_<project id>.zip, or
+    paper_source.zip), unzipped to analysis/label_pdf_source/; or None."""
+    z = next((x for x in (os.path.join(S.inp, f"paper_source_{S.get('main_project')}.zip"),
+                          os.path.join(S.inp, "paper_source.zip")) if os.path.exists(x)), None)
+    if z is None:
         return None
     dest = os.path.join(S.analysis, "label_pdf_source")
     if os.path.isdir(dest):
