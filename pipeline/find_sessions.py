@@ -1,8 +1,11 @@
-"""Where coding-agent sessions are on this machine, and hints that agents also ran on other machines.
+"""What this machine has for the kit, where coding-agent sessions are on it, and hints that agents also ran on
+other machines.
 
     python3 -I find_sessions.py [--since YYYY-MM-DD] [--json out.json]
 
 Prints counts and folder names only (no session content):
+  - setup: Python, and the optional programs the kit uses (LaTeX for the colored PDF, zstd for compressed Codex
+    sessions, git and ssh for Git history and servers), with what is skipped when one is missing;
   - local session stores per tool (Claude Code, Codex, Gemini CLI, Cursor, VS Code / Copilot, Windsurf, Cline / Roo,
     Continue), with files modified since --since;
   - hints of other machines: hosts in ~/.ssh/config, `ssh-*` folders of the Claude desktop app (its SSH
@@ -15,6 +18,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import sys
 from datetime import datetime
 
@@ -104,6 +108,23 @@ def server_traces():
     return t
 
 
+def setup_checks():
+    """(name, found, what it is for / what happens without it) for Python and the optional programs."""
+    def has(*names):
+        return any(shutil.which(n) for n in names)
+    v = sys.version_info
+    return [
+        ("python", v >= (3, 9), f"{v.major}.{v.minor}.{v.micro}" + ("" if v >= (3, 9) else
+                                                                    ": the analysis needs Python 3.9 or newer")),
+        ("latex", has("latexmk", "pdflatex"),
+         "for the paper as a PDF with its labels highlighted; without it that PDF is skipped and everything else "
+         "works (it can be compiled on Overleaf instead)"),
+        ("zstd", has("zstd"), "only for Codex sessions stored as .jsonl.zst; without it those files are skipped"),
+        ("git", has("git"), "only for the Git history of the paper's files"),
+        ("ssh", has("ssh") and has("scp"), "only to download sessions from a server or cluster"),
+    ]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", default="2000-01-01")
@@ -118,16 +139,21 @@ def main():
     for h in vscode_hosts():
         hosts.setdefault(h, []).append("VS Code / Cursor Remote-SSH")
     res = {"machine": os.uname().nodename if hasattr(os, "uname") else os.environ.get("COMPUTERNAME", ""),
+           "setup": [{"name": n, "found": ok, "note": note} for n, ok, note in setup_checks()],
            "local_stores": local_stores(since_ts), "server_traces": server_traces(),
            "other_machines": [{"host": h, "hints": v,
                                "fetch_command": FETCH.format(host=h, since=a.since, name=re.sub(r"[^\w.-]", "_", h))}
                               for h, v in sorted(hosts.items())]}
     print(f"machine: {res['machine']}")
-    print("local session stores:")
+    print("setup:")
+    for c in res["setup"]:
+        print(f"  {c['name']:7} {'found    ' if c['found'] else 'NOT FOUND'}  {c['note']}")
+    print("local session stores:" if res["local_stores"] else "local session stores: none found")
     for s in res["local_stores"]:
         print(f"  {s['tool']:12} {s['files']:6} files, {s['files_since']:6} since {a.since}  {s['folder']}")
     if res["server_traces"]:
-        print("this machine was used remotely:", "; ".join(f"{t['what']} ({t['folder']})" for t in res["server_traces"]))
+        print("signs that this machine is used as a server, from another computer (ignore them if the user's "
+              "browser is on this machine):", "; ".join(f"{t['what']} ({t['folder']})" for t in res["server_traces"]))
     print("other machines:" if res["other_machines"] else "other machines: no hints found")
     for m in res["other_machines"]:
         print(f"  {m['host']}  ({', '.join(m['hints'])})\n    {m['fetch_command']}")

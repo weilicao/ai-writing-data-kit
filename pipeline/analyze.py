@@ -1,12 +1,16 @@
 """Run the whole analysis on a contributor's own machine and build the folder they share.
 
-    python3 -I pipeline/analyze.py mydata [--work aiw_work]
+    python3 -I pipeline/analyze.py mydata [--work aiw_work] [--verbose]
 
 Reads mydata/ (the collected bundle; it never leaves the machine), works in aiw_work/ (default: next to mydata),
 and writes aiw_work/results/ and aiw_work/results.zip: the only things to upload. Runs, in order: the bundle
 check, parse, provenance, sentences, word breakdown, levels, first drafts, relevance, the colored PDF of the paper
 (label_pdf.py; skipped without LaTeX), and make_results (with
 conversation titles redacted and a leak check). Standard library only; Python >= 3.9.
+
+Prints one line per step and, at the end, the result in a few lines (aiw_work/REVIEW.txt: numbers and names only,
+for the collecting agent to relay). What the steps print goes to aiw_work/analyze.log (--verbose: to the screen
+as well); if a step fails, the end of its output is shown.
 """
 import argparse
 import json
@@ -14,16 +18,26 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-STEPS = ["parse_raw.py", "match_provenance.py", "explain_edits.py", "word_breakdown.py", "levels.py",
-         "first_draft.py", "sentence_labels.py", "check_relevance.py", "label_pdf.py", "make_results.py"]
+STEPS = [("parse_raw.py", "Reading the Overleaf history, the chats and the sessions"),
+         ("match_provenance.py", "Tracing every word of the paper to where it first appeared"),
+         ("explain_edits.py", "Comparing each sentence with the AI text it came from"),
+         ("word_breakdown.py", "Counting words by who wrote them"),
+         ("levels.py", "Labeling every word"),
+         ("first_draft.py", "Finding the first draft of every sentence"),
+         ("sentence_labels.py", "Labeling every sentence"),
+         ("check_relevance.py", "Checking which conversations are about the paper"),
+         ("label_pdf.py", "Compiling the paper with its labels highlighted"),
+         ("make_results.py", "Building the results folder and checking it for leaks")]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("mydata")
     ap.add_argument("--work")
+    ap.add_argument("--verbose", action="store_true", help="also print what each step prints")
     a = ap.parse_args()
     mydata = os.path.abspath(a.mydata)
     if not os.path.exists(os.path.join(mydata, "about.json")):
@@ -46,21 +60,78 @@ def main():
     s = json.load(open(settings_path)) if os.path.exists(settings_path) else {}
     s["redact"] = True  # shared results never hold conversation titles
     json.dump(s, open(settings_path, "w"), indent=1)
+    review = os.path.join(work, "REVIEW.txt")
+    if os.path.exists(review):
+        os.remove(review)  # never relay the result of an earlier run
 
     py = [sys.executable, "-X", "utf8", "-I"]  # UTF-8 files on every platform (Windows defaults to cp1252)
+    log_path = os.path.join(work, "analyze.log")
+    log = open(log_path, "w", encoding="utf-8")
+    total = len(STEPS) + 1
+    print(f"Analysing {mydata} on this computer; nothing is sent. Details: {log_path}")
+
+    def run(i, what, cmd):
+        """One step: a progress line, its output to the log; returns (exit code, output)."""
+        print(f"[{i:2d}/{total}] {what} ...", end=" ", flush=True)
+        t = time.time()
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                           errors="replace")
+        log.write(f"== {os.path.basename(cmd[len(py)])} ({time.time() - t:.0f} s, exit {r.returncode})\n{r.stdout}\n")
+        log.flush()
+        if a.verbose:
+            print("\n" + r.stdout, end="")
+        return r.returncode, r.stdout, time.time() - t
+
     checker = next(p for p in (os.path.join(HERE, "bundle.py"), os.path.join(HERE, "kit_reference", "bundle.py"))
                    if os.path.exists(p))
-    check = subprocess.run(py + [checker, "check", mydata], capture_output=True, text=True)
-    open(os.path.join(work, "CHECK_REPORT.txt"), "w").write(check.stdout + check.stderr)
-    print(f"== bundle check: {'problems found, see' if check.returncode else 'OK,'} {os.path.join(work, 'CHECK_REPORT.txt')}")
-    if check.returncode:
-        raise SystemExit("Fix the problems the bundle check lists (INSTRUCTIONS.md section 10), then run again.")
-    for step in STEPS:
-        print(f"== {step}", flush=True)
-        r = subprocess.run(py + [os.path.join(HERE, step), "--data", work])
-        if r.returncode:
-            raise SystemExit(f"{step} failed (exit {r.returncode}); nothing to upload yet")
-    print(f"\nShare only: {os.path.join(work, 'results.zip')} (contents in {os.path.join(work, 'results')})")
+    def part(text, title):
+        """The entries of one part of a check report (counts and names only), without "none"."""
+        lines = text.splitlines()
+        start = next((i for i, l in enumerate(lines) if l.startswith(title)), None)
+        if start is None:
+            return []
+        end = next((i for i in range(start + 1, len(lines)) if not lines[i].strip()), len(lines))
+        return [l.strip() for l in lines[start + 1:end] if l.strip() and l.strip() != "- none"]
+
+    last = os.path.join(mydata, "CHECK_REPORT.txt")  # the report of an earlier `bundle.py check`, if any
+    seen = set(part(open(last, encoding="utf-8", errors="replace").read(), "NOTES")) if os.path.exists(last) else set()
+    code, out, secs = run(1, "Checking the collected files", py + [checker, "check", mydata])
+    report = os.path.join(work, "CHECK_REPORT.txt")
+    open(report, "w", encoding="utf-8").write(out)
+    if code:
+        print("problems found")
+        found = part(out, "PROBLEMS") or out.splitlines()[-15:]  # no report: the check itself stopped; show why
+        raise SystemExit("\n".join(found) + f"\n\nThe check of mydata/ found the problems above (full report: "
+                         f"{report}). Fix them (INSTRUCTIONS.md section 10), then run again.")
+    notes = part(out, "NOTES")
+    new = [l for l in notes if l not in seen]  # notes of the last check are not repeated
+    old = len(notes) - len(new)
+    print(f"ok ({secs:.0f} s)" + (
+        f"; {len(new)} note{'s' * (len(new) != 1)} to read (INSTRUCTIONS.md section 10)"
+        + (f", and {old} you saw in the last check" if old else "") + ":" if new else
+        f"; its {old} note{'s' * (old != 1)} are the ones of your last check ({report})" if old else ""))
+    for l in new:
+        print("      " + l)
+    for i, (step, what) in enumerate(STEPS, 2):
+        code, out, secs = run(i, what, py + [os.path.join(HERE, step), "--data", work])
+        if code and step == "make_results.py" and os.path.exists(review):
+            print("the leak check FAILED")  # results.zip was not written; REVIEW.txt says what to do
+            break
+        if code:
+            print("FAILED")
+            tail = "\n".join(out.splitlines()[-25:])
+            raise SystemExit(f"{tail}\n\n{step} failed (exit {code}); nothing to upload yet. Full output: {log_path}")
+        note = ""
+        if step == "label_pdf.py" and not os.path.exists(os.path.join(work, "analysis", "label_pdf.pdf")):
+            note = ("; the PDF was skipped (no LaTeX on this computer)"
+                    if not (shutil.which("latexmk") or shutil.which("pdflatex"))
+                    else "; the PDF was skipped (the paper did not compile here)")
+        print(f"ok ({secs:.0f} s){note}")
+    log.close()
+    print()
+    print(open(review, encoding="utf-8").read() if os.path.exists(review) else "No result was written.")
+    if code:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -419,12 +419,15 @@ def agent_row(source, conv_id, title, idx, role, text, ts, label):
             "role": role, "created_at": ts, "text": text, "attachments": [], "label": label}
 
 
-def read_jsonl(path, notes):
+def read_jsonl(path, notes, name=None):
+    """The records of a .jsonl or .jsonl.zst file. name: what the notes call the file (its path inside the bundle;
+    the notes are shared, so never the path on this machine)."""
+    name = name or os.path.basename(path)
     if path.endswith(".zst"):
         try:
             data = subprocess.run(["zstd", "-dcq", path], capture_output=True, check=True).stdout.decode("utf-8", "replace")
         except (OSError, subprocess.CalledProcessError) as e:
-            notes.append(f"{path}: could not decompress ({type(e).__name__}); install zstd")
+            notes.append(f"{name}: could not decompress ({type(e).__name__}); install zstd")
             return []
         lines = data.splitlines()
     else:
@@ -437,7 +440,7 @@ def read_jsonl(path, notes):
             except json.JSONDecodeError:
                 bad += 1
     if bad:
-        notes.append(f"{path}: {bad} unreadable lines skipped")
+        notes.append(f"{name}: {bad} unreadable lines skipped")
     return out
 
 
@@ -525,7 +528,7 @@ def agent_log_rows(inp):
             rel = os.path.relpath(path, base).replace("\\", "/")
             tool = rel.split("/")[0]
             if tool == "claude-code" and fn.endswith(".jsonl") and fn != "journal.jsonl":
-                recs = read_jsonl(path, notes)
+                recs = read_jsonl(path, notes, rel)
                 if not any(isinstance(r.get("message"), dict) for r in recs):
                     unread[f"{tool}: jsonl without messages"] += 1
                     continue
@@ -533,9 +536,9 @@ def agent_log_rows(inp):
                 rows += claude_code_rows(recs, conv, f"Claude Code {os.path.basename(conv)[:14]}", "ai:claude-code")
             elif tool in ("codex", "codex-archived") and re.search(r"\.jsonl(\.zst)?$", fn):
                 conv = re.sub(r"\.jsonl(\.zst)?$", "", rel)
-                rows += codex_rows(read_jsonl(path, notes), conv, f"Codex {os.path.basename(conv)[-12:]}")
+                rows += codex_rows(read_jsonl(path, notes, rel), conv, f"Codex {os.path.basename(conv)[-12:]}")
             elif tool == "cursor" and fn.endswith(".related_rows.jsonl"):
-                rows += cursor_rows(read_jsonl(path, notes), notes, rel)
+                rows += cursor_rows(read_jsonl(path, notes, rel), notes, rel)
             else:
                 unread[f"{tool}: {os.path.splitext(fn)[1] or fn}"] += 1
     if unread:

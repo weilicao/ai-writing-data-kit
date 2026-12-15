@@ -996,14 +996,26 @@ def check_overleaf(path, about, problems, notes, summary):
               for s in segs if isinstance(s, dict)]
     metas += [s.get("meta") or {} for segs in (o.get("full_attributed_diff") or {}).values() if isinstance(segs, list)
               for s in segs if isinstance(s, dict)]
+    # the users as the analysis reads them (readers.load_overleaf): id -> "First Last"
+    for u in list(o.get("users") or []) + [u for m in metas for u in m.get("users") or []]:
+        if isinstance(u, dict) and u.get("id") and u["id"] not in USERS:
+            USERS[u["id"]] = f"{u.get('first_name') or ''} {u.get('last_name') or ''}".strip() or u["id"]
+    if o.get("contributor_overleaf_id"):
+        USERS.setdefault("", o["contributor_overleaf_id"])  # the id the export itself recorded (key "": not a user)
     with_email = sum(1 for m in metas for u in m.get("users") or [] if isinstance(u, dict) and "email" in u)
     if with_email:
         notes.append(f"{name}: {with_email} user entries still hold email addresses (in update or segment meta); "
                      "keep only id, first_name, last_name")
     if re.search(r"@[A-Za-z0-9-]+\.[A-Za-z]", json.dumps(o.get("github_sync") or {})):
         notes.append(f"{name}: github_sync contains an email address (keep only enabled, repo, merge_status)")
+    kinds = Counter()  # one note per kind of warning, not one per file ("non-text: figures/a.png", ...)
     for w in o.get("warnings") or []:
-        notes.append(f"{name}: export warning: {w}")
+        kinds[str(w).split(":")[0].strip()[:60]] += 1
+    for kind, n in sorted(kinds.items()):
+        one = next(str(w) for w in o["warnings"] if str(w).split(":")[0].strip()[:60] == kind)
+        notes.append(f"{name}: export warning: {one}" if n == 1 else
+                     f"{name}: {n} export warnings of the kind \"{kind}\" (e.g. {one[:80]})"
+                     + ("; expected for figures and other binary files" if kind == "non-text" else ""))
 
     # replay the history backwards from the final text; it must land on v0 (as scripts/parse_raw.py requires)
     final = {p: "".join(s.get("u", s.get("i", "")) for s in segs if "d" not in s) for p, segs in fad.items()}
@@ -1019,7 +1031,7 @@ def check_overleaf(path, about, problems, notes, summary):
     bad = sorted(p for p in fad if p in broken or texts[p] != v0[p])
     if bad:
         notes.append(f"{name}: replaying the history does not reach v0 for {', '.join(bad)} (renamed or re-uploaded "
-                     "files?). Send it anyway; this needs handling on the analysis side")
+                     "files?). Go on: the analysis follows renames; record it in about.json gaps")
 
     # the initial draft (judged in run_check on the earliest project only): text present at v0, and big
     # insertions in the first days that were typed or pasted in Overleaf (Git pushes are covered by the Git source)
@@ -1082,7 +1094,8 @@ def check_chats(path, since, until, problems, notes, summary):
         no_tree = sum(1 for c in convs
                       if c.get("current_leaf_message_uuid") not in {m.get("uuid") for m in c.get("chat_messages", [])})
         if no_tree:
-            notes.append(f"{name}: {no_tree} conversations have no branch information (official export?)")
+            notes.append(f"{name}: {no_tree} conversation{'s' * (no_tree != 1)} without branch information (no "
+                         "current_leaf_message_uuid, as in the site's own export): all of its messages are read")
         atts = sum(len(m.get("attachments") or []) for c in convs for m in c.get("chat_messages", []))
         projects = d.get("projects") or {}
         docs = sum(len(p.get("docs") or []) for p in projects.values() if isinstance(p, dict))
@@ -1112,11 +1125,13 @@ def scan_secrets(bundle):
 
 
 DRAFT_CHECK = []
+USERS = {}  # Overleaf user id -> name, over every project (filled by check_overleaf)
 
 
 def run_check(bundle):
     problems, notes, summary = [], [], []
     DRAFT_CHECK.clear()
+    USERS.clear()
     if not os.path.exists(about_path(bundle)):
         sys.exit(f"{bundle} has no about.json: run `python3 bundle.py init {bundle}` first")
     about = load(about_path(bundle))
@@ -1125,21 +1140,39 @@ def run_check(bundle):
     if not (about.get("paper") or {}).get("title"):
         problems.append("about.json: paper.title is empty")
     if not consented(about):
-        problems.append("about.json: the consent to share (consent.share_...) is not true; "
-                        "don't send until it is")
-    if not (about.get("contributor") or {}).get("name"):
-        notes.append("about.json: contributor.name is empty (fill could not read it from Overleaf); add your name")
+        problems.append("about.json: consent.use_data_locally_and_share_results is not true; stop until the "
+                        "user agrees")
     if not about.get("people"):
-        notes.append("about.json: people is empty: run `bundle.py fill`")
+        notes.append("about.json: people is empty (INSTRUCTIONS.md section 8)")
 
     overleaf = sorted(f for f in os.listdir(bundle) if f.startswith("overleaf_") and f.endswith(".json"))
     if not overleaf:
-        problems.append("no overleaf_<project id>.json file (run overleaf_export.js on the project)")
+        problems.append("no overleaf_<project id>.json file (INSTRUCTIONS.md section 3)")
     for f in overleaf:
         try:
             check_overleaf(os.path.join(bundle, f), about, problems, notes, summary)
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as e:
             problems.append(f"{f}: unreadable ({type(e).__name__}: {e})")
+    # Which Overleaf user is the contributor? The analysis treats their typing differently from a co-author's
+    # (text they retyped from an AI reply counts as the AI's), so it must know: by id, or by the exact name.
+    who = about.get("contributor") or {}
+    exported_id = USERS.pop("", None)
+    names = sorted(set(USERS.values()))
+    if USERS and not ((who.get("overleaf_id") or exported_id) in USERS or (who.get("name") or "") in names):
+        listed = ", ".join(names[:15]) + (", ..." if len(names) > 15 else "")
+        if who.get("not_in_overleaf_history") is True:
+            notes.append("about.json: the user made no edit in these Overleaf projects "
+                         "(contributor.not_in_overleaf_history), so every Overleaf edit counts as a co-author's")
+        else:
+            problems.append(
+                "about.json: the contributor is not one of the Overleaf history's users ("
+                + ("contributor.overleaf_id and contributor.name are empty" if not (who.get("overleaf_id") or who.get("name"))
+                   else "contributor.overleaf_id is not a user's id and contributor.name is not exactly a user's name")
+                + f"). The users are: {listed}. Ask the user which one they are, then set contributor.name to that "
+                  "name as listed here (and contributor.overleaf_id to that user's id). If they made no edit in "
+                  "these projects themselves, set contributor.not_in_overleaf_history to true instead")
+    elif not who.get("name"):
+        notes.append("about.json: contributor.name is empty: add the user's name as Overleaf shows it")
     if DRAFT_CHECK:  # the first draft must be in the earliest project; later ones are usually copies
         first = min(DRAFT_CHECK, key=lambda x: x["start"])
         msgs = []
@@ -1203,8 +1236,8 @@ def run_check(bundle):
                        ", ".join(f"{a} {n}" for a, n in authors.most_common(6)))
     for g in about.get("git_repos") or []:
         if g.get("status") == "clone failed":
-            notes.append(f"GitHub-synced repo {g['repo']} could not be collected: log in to GitHub (`gh auth login`) "
-                         f"or clone it and run `bundle.py git BUNDLE --path <clone>`")
+            notes.append(f"GitHub-synced repo {g['repo']} could not be collected: ask the user to log in to GitHub "
+                         f"(`gh auth login`) or for a local clone (INSTRUCTIONS.md section 7), or record it in gaps")
     if about.get("agent_sessions_note"):
         notes.append(about["agent_sessions_note"])
     logs = os.path.join(bundle, "agent_logs")
@@ -1219,10 +1252,10 @@ def run_check(bundle):
 
     size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(bundle) for f in fs
                if f != "CHECK_REPORT.txt")
-    lines = [f"Bundle check (kit v{KIT_VERSION}) of {os.path.basename(os.path.abspath(bundle))}, "
+    lines = [f"Check of {os.path.basename(os.path.abspath(bundle))}, "
              f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC, {size / 1e6:.1f} MB",
              f"window: {about['window']['since']} to {about['window']['until']}", "",
-             "PROBLEMS (fix these, or ask before sending):"] + [f"  - {p}" for p in problems or ["none"]]
+             "PROBLEMS (fix these before the analysis):"] + [f"  - {p}" for p in problems or ["none"]]
     lines += ["", "NOTES:"] + [f"  - {n}" for n in notes or ["none"]]
     lines += ["", "CONTENTS:"] + [f"  {s}" for s in summary]
     lines += ["", "RESULT: " + ("CHECK PASSED (now run the analysis; mydata/ itself is never sent)" if not problems

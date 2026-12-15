@@ -48,6 +48,20 @@ WORD_STYLE = [
     ("Human", "aiwd", "BFE6B8", "Typed by a person"),
     ("Unclear", "aiwe", "D9D9D9", "Unclear (pasted, source not given)"),
 ]
+# what each label means, in plain words (the PDF's last page and the start page of the shared results)
+SENTENCE_MEANING = {
+    "AI": "The AI drafted the sentence and no one replaced or added words (it may have been cut).",
+    "AI, human-edited": "The AI drafted it; a person then replaced or added words.",
+    "Human, AI-edited": "A person wrote it first (in Overleaf, or in a prompt they asked the AI to rewrite); at least "
+                        "15% of its words are now the AI's.",
+    "Human": "Fewer than 15% AI words; mostly typed by a person.",
+    "Unclear": "Fewer than 15% AI words; mostly pasted from a source that was not given.",
+}
+WORD_MEANING = ("A word is AI if it first appeared in an AI output (chat reply, agent session) and reached the paper "
+                "from there, typed by a person if it was first typed in Overleaf or in a prompt, and unclear if it "
+                "was pasted from a source that was not given.")
+# the same colors on a dark background (HTML pages)
+DARK = {"aiwa": "8A3B3B", "aiwb": "8F5A1C", "aiwc": "2F5D93", "aiwd": "2F6B4C", "aiwe": "5A5A60"}
 TEXT_CMDS = {"textbf", "textit", "textsl", "textsc", "textup", "textmd", "textrm", "textsf", "emph", "underline",
              "caption", "caption*", "subcaption", "footnote", "footnotetext", "section", "section*", "subsection",
              "subsection*", "subsubsection", "subsubsection*", "paragraph", "paragraph*", "title", "mbox", "text",
@@ -152,11 +166,11 @@ def preamble(style, kind, legend_items, title, comment_macros=()):
         r"\newcommand{\aiwlegend}{\normalcolor\fontsize{6.5}{7}\selectfont\sffamily %s labels:\hspace{0.6em}%s"
         r"\hspace{0.9em}black: not labeled}" % (kind, legend),
         r"\AddToHook{shipout/foreground}{\put(\dimexpr 0.6in\relax,-\dimexpr 0.32in\relax){\aiwlegend}}",
-        # a missing figure file becomes a grey box instead of an error
-        r"\makeatletter\let\aiw@ig\includegraphics",
+        # a missing figure file becomes a grey box instead of an error (only if the paper loads graphicx)
+        r"\makeatletter\ifdefined\includegraphics\let\aiw@ig\includegraphics",
         r"\renewcommand{\includegraphics}[2][]{\IfFileExists{#2}{\aiw@ig[#1]{#2}}{\IfFileExists{#2.pdf}"
         r"{\aiw@ig[#1]{#2}}{\IfFileExists{#2.png}{\aiw@ig[#1]{#2}}{\fcolorbox{black!30}{black!5}"
-        r"{\parbox[c][3cm][c]{0.9\linewidth}{\centering\sffamily\footnotesize figure not available}}}}}}\makeatother",
+        r"{\parbox[c][3cm][c]{0.9\linewidth}{\centering\sffamily\footnotesize figure not available}}}}}}\fi\makeatother",
         "% ---- end of label_pdf.py additions ----", ""]
     return "\n".join(defs)
 
@@ -183,18 +197,11 @@ def summary_page(S, kind, legend_items):
                 (r"%.1f\%%" % (100 * share[(b, name)])) if (b, name) in share else "" for b in blocks) + r" \\")
     lines += [r"\hline\end{tabular}\end{center}", r"\medskip"]
     if kind == "sentence":
-        lines += [r"\begin{description}",
-                  r"\item[AI] The AI drafted the sentence and no one replaced or added words (it may have been cut).",
-                  r"\item[AI, edited by a person] The AI drafted it; a person then replaced or added words.",
-                  r"\item[Person's draft, edited by AI] A person wrote it first (in Overleaf, or in a prompt they "
-                  r"asked the AI to rewrite); at least 15\% of its words are now the AI's.",
-                  r"\item[Human] Fewer than 15\% AI words; mostly typed by a person.",
-                  r"\item[Unclear] Fewer than 15\% AI words; mostly pasted from a source that was not given.",
-                  r"\end{description}"]
+        lines += ([r"\begin{description}"]
+                  + [r"\item[%s] %s" % (esc(text.split(" (")[0]), esc(SENTENCE_MEANING[name]))
+                     for name, _, _, text in legend_items] + [r"\end{description}"])
     else:
-        lines += [r"\noindent A word is AI if it first appeared in an AI output (chat reply, agent session) and "
-                  r"reached the paper from there, typed by a person if it was first typed in Overleaf or in a "
-                  r"prompt, and unclear if it was pasted from a source that was not given."]
+        lines += [r"\noindent " + esc(WORD_MEANING)]
     lines += [r"\par\medskip\noindent\textit{Not labeled (black):} math, citations, labels, commands, files other "
               r"than %s, and the template.\par" % esc(S.main_file)]
     return "\n".join(lines) + "\n"

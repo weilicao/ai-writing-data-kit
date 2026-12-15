@@ -231,7 +231,9 @@ def trace(V, start, level, rewrite=None):
             if level != "T3" and cand[i] / len(x["g3"]) < THRESHOLDS[level]:
                 continue
             s = similar(x, y, level)
-            if s and (best is None or (s, -y["t"]) > (best[1], -V.rows[best[0]]["t"])):
+            # equal score and time (two sentences of one message): the earlier sentence, so that the choice does
+            # not depend on the order in which the candidates happen to be visited (a set's, random per run)
+            if s and (best is None or (s, -y["t"], -i) > (best[1], -V.rows[best[0]]["t"], -best[0])):
                 best = (i, s)
         if best is None:
             r = rewrite(chain[-1][0]) if rewrite and chain else None

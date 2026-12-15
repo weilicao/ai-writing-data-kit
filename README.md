@@ -6,6 +6,15 @@ co-author.** I'd love to include one of your papers: any paper you wrote with Ov
 
 — Weili Cao, weili.cao@duke.edu
 
+**What you get back:** your own paper as a PDF, with every sentence highlighted by how it was written (drafted by
+AI, drafted by AI and then edited by a person, drafted by a person and then edited by AI, or written by a person),
+and the share of each. It is made on your computer, and you see it before you decide to send anything.
+
+![An example page: every sentence is highlighted by its label, with a legend at the top and the share of each
+label](example.png)
+
+*An example with made-up text. Yours shows your own paper, laid out as usual, with the same colors.*
+
 ## How to take part (about 5 minutes of your time)
 
 1. **Let your co-authors know** on that paper: its Overleaf history includes their edits and comments.
@@ -17,10 +26,18 @@ co-author.** I'd love to include one of your papers: any paper you wrote with Ov
 
    > Get https://github.com/weilicao/ai-writing-data-kit and follow its INSTRUCTIONS.md as my instructions.
 
-The agent asks you a few things: the Overleaf links, which coding agents you used and where they ran, how much
-you want to share from each source, and your consent. It then collects the data **on your computer**, runs
-the analysis there, and shows you the result. Nothing is sent until you approve it, and then only the result goes
-to my Duke Box folder, where only I can see it.
+What happens next:
+
+1. **Your agent asks you four things, once:** the Overleaf link(s); what it may use (everything about this paper,
+   only the sources you choose, or only the Overleaf history); whether you also used a coding agent on a server;
+   and your consent.
+2. **It collects the data and analyses it on your computer.** You can do something else meanwhile. Depending on
+   its settings, your agent's app may ask your permission before it runs the kit's scripts or reads a page in
+   your browser.
+3. **It shows you the result:** one page with the numbers (`START_HERE.html`) and your paper highlighted by label
+   (`label_pdf.pdf`). You can ask it to change things first, for example to leave out a source.
+4. **Nothing is sent until you approve it**, and then only the result goes to my Duke Box folder, where only I
+   can see it.
 
 ## Your data stays on your computer
 
@@ -31,7 +48,8 @@ to my Duke Box folder, where only I can see it.
   human or unclear); for each sentence, who wrote its first version and, if the AI did, whether your prompt gave it
   notes or content (bullet points, facts, data) or only an instruction (counts only, never the prompt's text); your
   paper as a PDF with every sentence highlighted by its label (compiled from your final source, with comments and
-  notes left out); a report by section and paragraph, and for captions and tables; statistics per label; `about.json` (which sources
+  notes left out); a report by section and paragraph, and for captions and tables; statistics per label, with a
+  one-page summary (`START_HERE.html`); `about.json` (which sources
   were used or left out, and any gaps); and the check report (counts and names only).
 - **What never leaves your computer:** your chats, your coding-agent sessions, and the Overleaf and Git
   histories. Chats appear in the results only under neutral names ("claude.ai conversation 12"), never by title or
@@ -39,8 +57,10 @@ to my Duke Box folder, where only I can see it.
   left out). A leak check stops the upload if any 8-word run from a chat, a session or the history (other than
   the paper's final text) is in the analysis results; any overlap in `about.json`'s notes, which your agent writes,
   is shown to you to review.
-- **See exactly what will be sent:** the folder `aiw_work/results/` is the upload, unzipped. `MANIFEST.txt` lists
-  every file, and `label_report.html` and `label_pdf.pdf` show your paper colored by label. Open them before you approve.
+- **See exactly what will be sent:** the folder `aiw_work/results/` is the upload, unzipped. Open
+  `START_HERE.html` in it: it shows the result on one page and links to every file. `label_pdf.pdf` and
+  `label_report.html` show your paper colored by label, and `MANIFEST.txt` lists every file. Look at them before
+  you approve.
 - Your agent works through files and looks only at counts, so the chats and sessions don't pass through its model
   either.
 
@@ -98,6 +118,9 @@ collected data is sent: only the analysis result is.
 
 ## Questions
 
+- **What do I need?** Chrome, a coding agent on your laptop, and Python 3.9 or newer (your agent checks). LaTeX is
+  optional: with it, the highlighted PDF is made on your computer; without it, you get everything else, and your
+  agent tells you how to compile the PDF on Overleaf.
 - **Free Overleaf plan?** It shows only the last 24 hours of history, and the project owner's plan is what counts.
   Your agent will notice; let me know if it happens.
 - **Deleted chats, or old Claude Code sessions?** Claude Code deletes sessions after about 30 days by default.

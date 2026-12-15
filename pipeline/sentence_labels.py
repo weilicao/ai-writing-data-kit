@@ -217,6 +217,8 @@ def transitions(S, A, sents, fds):
 
 
 # ---------------------------------------------------------------- report
+# The sentence labels use the colors of the highlighted PDF (label_pdf.py) and the results' start page
+# (make_results.py): AI red, AI human-edited orange, Human AI-edited blue, Human green, Unclear grey.
 
 CSS = {"AI": "s-ai", "AI, human-edited": "s-aie", "Human, AI-edited": "s-hue", "Human": "s-hu", "Unclear": "s-un",
        "Template": "s-tp", "Excluded": "s-tp"}
@@ -300,9 +302,9 @@ def render(S, text, units, sents, toks_of, para_of, dest):
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Labels by Section</title>
 <style>
 :root{{--bg:#fff;--fg:#1d1d1f;--muted:#6e6e73;--line:#e5e5ea;--card:#fafafa;
---ai:#f6b25e;--ai2:#fbd9a8;--hu:#8fb8f0;--co:#c3b2f2;--un:#efe07a;--tp:#dcdcdc;--aie:#f0a3a3;--hue:#a8dcc0}}
+--ai:#f4a3a3;--ai2:#fad3d3;--hu:#bfe6b8;--co:#c3b2f2;--un:#d9d9d9;--tp:#ececec;--aie:#f9cf8f;--hue:#b9dcf5}}
 @media (prefers-color-scheme:dark){{:root{{--bg:#161618;--fg:#ececf0;--muted:#9a9aa2;--line:#2e2e33;--card:#1d1d20;
---ai:#9a5f1c;--ai2:#5e4426;--hu:#2f5d93;--co:#4e3f8a;--un:#6e6420;--tp:#3a3a3e;--aie:#8a3b3b;--hue:#2f6b4c}}}}
+--ai:#8a3b3b;--ai2:#5a3030;--hu:#2f6b4c;--co:#4e3f8a;--un:#5a5a60;--tp:#333338;--aie:#8f5a1c;--hue:#2f5d93}}}}
 body{{background:var(--bg);color:var(--fg);font:15px/1.55 -apple-system,system-ui,sans-serif;margin:0 auto;max-width:1000px;padding:24px 16px}}
 h1{{font-size:24px;margin:0 0 4px}} h2{{font-size:19px;margin:30px 0 6px}}
 p.sub,.mix,.in,.sid{{color:var(--muted);font-size:13px}}

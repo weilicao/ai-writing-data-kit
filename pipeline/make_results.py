@@ -9,7 +9,10 @@ Only these files go in (an allowlist; nothing else from <data> is copied):
   relevance check                          relevance_report.md, suspicious_matches.csv
   about.json                               from the bundle, plus the sources used and left out
   CHECK_REPORT.txt                         the bundle check (counts and names only)
-  SUMMARY.md, MANIFEST.txt                 written here
+  START_HERE.html, SUMMARY.md, MANIFEST.txt   written here: the page to open first (headline shares, links to the
+                                           PDF and the report, what was given, what the folder holds), the same
+                                           numbers as tables, and every file with its size and SHA-256
+Next to results/ (local, not shared): REVIEW.txt, the few lines the collecting agent relays to the contributor.
 Chats, sessions and the Overleaf history never go in. Run the analysis with "redact": true (the kit does) so
 conversation titles are replaced by neutral names and first drafts from chats are not quoted.
 
@@ -31,12 +34,43 @@ import zipfile
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import label_pdf  # noqa: E402 (label names, colors and meanings, shared with the colored PDF)
 import match_provenance as mp  # noqa: E402
 import readers  # noqa: E402
 import settings  # noqa: E402
 
 FILES = ["level_words.csv", "level_ngrams.csv", "level_sentences.csv", "level_summary.csv", "word_breakdown.csv",
          "label_report.html", "label_pdf.pdf", "label_pdf_words.pdf", "first_drafts.csv", "first_draft_transitions.csv", "first_draft_summary.md", "relevance_report.md", "suspicious_matches.csv"]
+SOURCE_NAMES = {"overleaf": "Overleaf history", "claude.ai": "claude.ai chats", "chatgpt": "ChatGPT chats",
+                "claude-code": "Claude Code sessions", "codex": "Codex sessions", "cursor": "Cursor chats",
+                "copilot": "VS Code Copilot Chat", "gemini-cli": "Gemini CLI sessions",
+                "other-agents": "Other assistants and agents", "git": "Git history of the paper's files"}
+FILE_NOTES = [  # every file of results/, most useful first, in plain words (the start page)
+    ("START_HERE.html", "this page"),
+    ("label_pdf.pdf", "the paper itself, compiled, with every sentence highlighted by its label"),
+    ("label_pdf_words.pdf", "the same, highlighted word by word"),
+    ("label_report.html", "the paper section by section: every sentence with its label; hover a word to see where "
+                          "it first appeared"),
+    ("SUMMARY.md", "the numbers of this page as tables, with captions and tables counted separately"),
+    ("level_sentences.csv", "one row per sentence of the final text: its label, who drafted it, what the prompt "
+                            "gave the AI, how much was edited"),
+    ("level_words.csv", "one row per word of the final text: its label and the event it first appeared in"),
+    ("level_ngrams.csv", "the 6-word runs that decided the word labels"),
+    ("level_summary.csv", "shares per label, for words and for sentences"),
+    ("word_breakdown.csv", "word counts per label and category (who typed, which AI)"),
+    ("first_drafts.csv", "for every sentence, where its first version appeared and who wrote it (earlier versions "
+                         "are not quoted)"),
+    ("first_draft_transitions.csv", "first draft against final label, in numbers"),
+    ("first_draft_summary.md", "the first-draft numbers as tables"),
+    ("relevance_report.md", "how many conversations and sessions counted as about the paper, and why"),
+    ("suspicious_matches.csv", "AI matches that rest on one generic phrase (listed, not relabeled)"),
+    ("about.json", "the paper, the people who edited it, what was given and how, and the gaps (no email, no file "
+                   "paths, no list of left-out chats)"),
+    ("CHECK_REPORT.txt", "the check of the collected files (counts and names only)"),
+    ("MANIFEST.txt", "every file here with its size and SHA-256"),
+]
+NOT_HERE = ("the chats, the coding-agent sessions, the Overleaf edit history and the Git history. They stay on the "
+            "contributor's computer")
 WORD = re.compile(r"[a-z0-9]+")
 N = 8
 CAVEAT = ("Text that came from a chat or session that was not given (a source left out, or a chat not selected) "
@@ -85,13 +119,15 @@ def strings(x):
 
 def leak_check(S, out):
     """8-word runs of private text found in the results. Private: chat, session and commit messages and every text
-    ever inserted in Overleaf (the history); public: the final text of every project and its first version."""
-    public, private = set(), set()
+    ever inserted in Overleaf (the history); public: the final text of every project and its first version.
+    Returns (hits per analysis file, overlaps of about.json and the check report, the paper's own texts)."""
+    public, private, paper_texts = set(), set(), []
     for p in readers.overleaf_projects(S.inp):
         for u in p["updates"]:
             for segs in u["diffs"].values():
                 if isinstance(segs, list):
                     private |= runs("".join(s.get("i", "") for s in segs if isinstance(s, dict)))
+        paper_texts += list(readers.final_texts(p).values()) + list(readers.first_texts(p).values())
         for t in list(readers.final_texts(p).values()) + list(readers.first_texts(p).values()) + [p["project_name"]]:
             public |= runs(t)
             public |= runs(" ".join(w for w, _, _ in mp.tokenize(t)))  # the words as the outputs list them
@@ -125,7 +161,57 @@ def leak_check(S, out):
                 notes[f + " fields " + ", ".join(fields)] = found
         else:
             hits[f] += found
-    return {f: n for f, n in hits.items() if n}, {f: n for f, n in notes.items() if n}
+    return {f: n for f, n in hits.items() if n}, {f: n for f, n in notes.items() if n}, paper_texts
+
+
+# an address; not the user of a repository address (git@github.com:owner/repo, ssh://git@host/...)
+# (the last part of the domain is letters: "v12@0.85", an event with its similarity, is not an address)
+EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])(?!git@)[A-Za-z0-9][A-Za-z0-9._%+-]*@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}"
+                   r"(?![A-Za-z0-9-])(?!:[A-Za-z0-9_~/.-])")
+
+
+def no_emails(x):
+    """x without email addresses: fields named email are dropped and addresses inside text are replaced, wherever
+    the collecting agent put them (e.g. the owner of a synced GitHub repo, copied from Overleaf's sync status)."""
+    if isinstance(x, dict):
+        return {k: no_emails(v) for k, v in x.items() if str(k).lower() not in ("email", "emails")}
+    if isinstance(x, list):
+        return [no_emails(v) for v in x]
+    return EMAIL.sub("(email removed)", x) if isinstance(x, str) else x
+
+
+def no_local_paths(x, S):
+    """x with this machine's folders shortened: the bundle and work folders by name, the home folder as ~ (it holds
+    the user name). For what the collecting agent or a step wrote in free text: gaps, notes, the check report."""
+    if isinstance(x, dict):
+        return {k: no_local_paths(v, S) for k, v in x.items()}
+    if isinstance(x, list):
+        return [no_local_paths(v, S) for v in x]
+    if not isinstance(x, str):
+        return x
+    swaps = []
+    for folder, short in ((os.path.realpath(S.inp), "mydata"), (os.path.abspath(S.inp), "mydata"),
+                          (os.path.abspath(S.data), "aiw_work"), (os.path.expanduser("~"), "~")):
+        for f in {folder, folder.replace("\\", "/")}:
+            if len(f) > 3:  # never "/" or "C:\\"
+                swaps.append((f, short))
+    for f, short in sorted(swaps, key=lambda fs: -len(fs[0])):
+        x = x.replace(f, short)
+    return x
+
+
+def stray_emails(out, paper_texts):
+    """{file: n} email addresses in a results file that are not in the paper's own text (its final and first
+    versions), e.g. a co-author recorded by address instead of by name. Counted, never printed."""
+    own = {x.lower() for t in paper_texts for x in EMAIL.findall(t)}
+    n = {}
+    for f in sorted(os.listdir(out)):
+        if not f.endswith(".pdf"):
+            text = open(os.path.join(out, f), encoding="utf-8", errors="replace").read()
+            found = {x.lower() for x in EMAIL.findall(html.unescape(text))} - own
+            if found:
+                n[f] = len(found)
+    return n
 
 
 def shared_about(a):
@@ -133,6 +219,10 @@ def shared_about(a):
     left-out chats and sessions (only how many per reason)."""
     keep = {k: a[k] for k in ("kit_version", "paper", "consent", "people", "coding_agents_used", "sources",
                               "git_repos", "other_ai_tools", "gaps", "notes") if k in a}
+    keep = no_emails(json.loads(json.dumps(keep)))
+    for p in (keep.get("paper") or {}).get("overleaf_projects") or []:  # of the sync status, only what the kit asks for
+        if isinstance(p, dict) and isinstance(p.get("github_sync"), dict):
+            p["github_sync"] = {k: p["github_sync"][k] for k in ("enabled", "repo", "merge_status") if k in p["github_sync"]}
     keep["window"] = {k: v for k, v in (a.get("window") or {}).items() if k in ("since", "until")}
     c = a.get("contributor") or {}
     keep["contributor"] = {k: c[k] for k in ("name", "overleaf_id") if k in c}
@@ -142,6 +232,245 @@ def shared_about(a):
                               for k, v in (a.get("agent_sessions") or {}).items() if isinstance(v, dict)}
     keep["excluded_counts"] = dict(Counter(str((e or {}).get("reason", ""))[:60] for e in a.get("excluded") or []))
     return keep
+
+
+def found_per_source(S, levels):
+    """{source: what the data held for it}, in words: projects, repos, conversations or sessions (and how many of
+    them were about the paper), or "nothing collected" for a source that was given but had nothing (or could
+    not be fetched: the gaps say which)."""
+    rows = list(csv.DictReader(open(os.path.join(S.parsed, "chat_conversations.csv"))))
+    n, used = Counter(), Counter()
+    for r in rows:
+        src = settings.checklist_source(r["source"])
+        n[src] += 1
+        used[src] += r.get("paper_related") == "True"
+    files = os.listdir(S.inp)
+    out = {}
+    for k, lv in levels.items():
+        if lv == "none":
+            out[k] = ""
+        elif k == "overleaf":
+            c = sum(f.startswith("overleaf_") and f.endswith(".json") for f in files)
+            out[k] = f"{c} project{'s' * (c != 1)}"
+        elif k == "git":
+            c = sum(f.startswith("git_") and f.endswith(".json") for f in files)
+            out[k] = f"{c} repositor{'ies' if c != 1 else 'y'}" if c else "nothing collected"
+        elif n[k]:
+            unit = "conversation" if k in ("claude.ai", "chatgpt") else "session"
+            web = sum(r["source"] == "claude-code-web" for r in rows) if k == "claude-code" else 0
+            out[k] = (f"{n[k]} {unit}{'s' * (n[k] != 1)}" + (f" ({web} on the web, from the claude.ai file)" if web else "")
+                      + f", {used[k]} about the paper")
+        else:
+            out[k] = "nothing collected"
+    return out
+
+
+def left_out_text(counts):
+    """One sentence on what the collecting agent left out of the bundle, from about.json's excluded list."""
+    n = sum(counts.values())
+    if not n:
+        return ""
+    top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return (f"Left out while collecting (section 9 of the instructions, or the contributor's choice), so not in the "
+            f"collected data: {n:,} conversation{'s' * (n != 1)} and session{'s' * (n != 1)} ("
+            + "; ".join(f"{k or 'no reason recorded'}: {v:,}" for k, v in top[:4]) + ("; ..." if len(top) > 4 else "") + ").")
+
+
+def size_text(n):
+    return f"{n / 1e6:.1f} MB" if n >= 1e5 else f"{max(1, round(n / 1e3))} kB"
+
+
+def sentence_rows(out):
+    """Main text, per sentence label: (label, sentences, share of words), in the labels' own order."""
+    rows = {r["label"]: r for r in csv.DictReader(open(os.path.join(out, "level_summary.csv")))
+            if r["level"] == "sentence" and r["block"] == "Body" and r["label"] != "(group total)" and r["share"]}
+    order = [x[0] for x in label_pdf.SENTENCE_STYLE] + ["Template"]
+    return [(k, int(rows[k]["units"]), float(rows[k]["share"])) for k in order if k in rows]
+
+
+def word_rows(out):
+    """Main text, per word group: (group, share of words)."""
+    rows = {r["group"]: r for r in csv.DictReader(open(os.path.join(out, "word_breakdown.csv")))
+            if r["block"] == "Body" and r["category"] == "(group total)" and r["share"]}
+    order = [x[0] for x in label_pdf.WORD_STYLE] + ["Template"]
+    return [(k, float(rows[k]["share"])) for k in order if k in rows]
+
+
+def missing_pdf_note(S, shared=False):
+    """Why there is no PDF and how to get one. shared: for a file in results/ (no path of this machine)."""
+    folder = "the folder analysis/label_pdf/ of the work folder" if shared else os.path.join(S.analysis, "label_pdf")
+    if shutil.which("latexmk") or shutil.which("pdflatex"):
+        return ("The colored PDF was not made: the paper did not compile on the contributor's computer (the .log "
+                f"file in {folder} says why). To see it, upload that folder to Overleaf as a new project and compile "
+                "it there.")
+    return ("The colored PDF was not made: LaTeX is not installed on the contributor's computer. To see it, upload "
+            f"{folder} to Overleaf as a new project and compile it there.")
+
+
+def start_page(S, out, facts):
+    """results/START_HERE.html: the page a contributor opens first. Numbers, names and choices only."""
+    e = html.escape
+    sstyle = {name: (macro, text) for name, macro, _, text in label_pdf.SENTENCE_STYLE}
+    wstyle = {name: (macro, text) for name, macro, _, text in label_pdf.WORD_STYLE}
+    light = {macro: rgb for _, macro, rgb, _ in label_pdf.SENTENCE_STYLE}
+
+    def bar(parts):
+        return ('<div class="bar">' + "".join(
+            f'<span class="{c}" style="width:{s * 100:.1f}%" title="{e(n)} {s:.1%}"></span>' for c, n, s in parts if s)
+            + "</div>")
+
+    def sw(macro):
+        return f'<span class="sw c-{macro}"></span>'
+
+    body = [f'<p class="kicker">Results folder</p><h1>How this paper was written</h1>',
+            f'<p class="title">{e(S.title)}</p>',
+            '<p class="note">This folder is everything that is shared with the study: it is what '
+            '<code>results.zip</code> holds, and nothing else is sent. It was made on the contributor\'s computer. '
+            f'Not in it: {e(NOT_HERE)}.</p>',
+            '<p class="sub">If this is your paper: look through this page and the highlighted PDF before you approve '
+            "the upload. To change something (for example, to leave out a source), tell your coding agent; it runs "
+            "the analysis again.</p>"]
+
+    sent = facts["sentences"]
+    if sent:
+        body.append("<h2>The main text, sentence by sentence</h2>")
+        body.append(bar([("c-" + sstyle[k][0] if k in sstyle else "c-tp", sstyle[k][1] if k in sstyle else k, s)
+                         for k, _, s in sent]))
+        rows = []
+        for k, n, s in sent:
+            if k in sstyle:
+                macro, text = sstyle[k]
+                name = text.split(" (")[0]
+                alias = "" if name == k else f'<div class="sub">in the data files: “{e(k)}”</div>'
+                rows.append(f"<tr><td class=lab>{sw(macro)}<b>{e(name)}</b>{alias}</td><td>{e(label_pdf.SENTENCE_MEANING[k])}</td>"
+                            f"<td class=num>{n}</td><td class=num>{s:.1%}</td></tr>")
+            else:
+                rows.append(f'<tr><td><span class="sw c-tp"></span>{e(k)}</td><td>Text of the first version or the '
+                            f"venue's template; not labeled.</td><td class=num>{n}</td><td class=num>{s:.1%}</td></tr>")
+        body.append('<table><tr><th>Label</th><th>What it means</th><th class=num>Sentences</th>'
+                    '<th class=num>Share of words</th></tr>' + "".join(rows) + "</table>")
+    if facts["prompt"]:
+        body.append('<p class="sub">For the sentences the AI drafted, what the person gave it: '
+                    + "; ".join(f"{e(k)} {s:.1%} of the main text ({n} sentences)" for k, n, s in facts["prompt"])
+                    + ". Notes or content means bullet points, an outline, facts, data or comments typed in the "
+                      "messages before the AI output.</p>")
+    words = facts["words"]
+    if words:
+        body.append("<h2>The main text, word by word</h2>")
+        body.append(bar([("c-" + wstyle[k][0] if k in wstyle else "c-tp", wstyle[k][1] if k in wstyle else k, s)
+                         for k, s in words]))
+        body.append('<p class="mix">' + " &nbsp;·&nbsp; ".join(
+            (sw(wstyle[k][0]) + e(wstyle[k][1]) if k in wstyle else '<span class="sw c-tp"></span>' + e(k))
+            + f" <b>{s:.1%}</b>" for k, s in words) + "</p>")
+        body.append(f'<p class="sub">{e(label_pdf.WORD_MEANING)} Captions and tables are counted separately: see '
+                    '<a href="SUMMARY.md">SUMMARY.md</a>.</p>')
+
+    body.append("<h2>See it on the paper</h2><ul class=\"open\">")
+    for f, what in (("label_pdf.pdf", "the paper itself, every sentence highlighted by its label"),
+                    ("label_pdf_words.pdf", "the same, word by word")):
+        if os.path.exists(os.path.join(out, f)):
+            body.append(f'<li><a href="{f}">{f}</a><span>{what}</span></li>')
+    if not os.path.exists(os.path.join(out, "label_pdf.pdf")):
+        body.append(f"<li><span>{e(missing_pdf_note(S, shared=True))}</span></li>")
+    if os.path.exists(os.path.join(out, "label_report.html")):
+        body.append('<li><a href="label_report.html">label_report.html</a><span>section by section, every sentence '
+                    "with its label; hover a word to see where it first appeared</span></li>")
+    body.append("</ul>")
+
+    body.append("<h2>What the analysis could see</h2>")
+    how, found = facts["how"], facts["found"]
+    rows = "".join(f"<tr><td>{e(SOURCE_NAMES.get(k, k))}</td><td>{e(v)}</td>"
+                   + (f"<td>{e(how.get(k, ''))}</td>" if how else "") + f"<td>{e(found.get(k, ''))}</td></tr>"
+                   for k, v in facts["levels"].items())
+    body.append('<table class="narrow"><tr><th>Source</th><th>Given</th>' + ("<th>How</th>" if how else "")
+                + "<th>In the collected data</th></tr>" + rows + "</table>")
+    body.append('<p class="sub">all: everything from the writing period that is about the paper; selected: only the '
+                "chats or sessions the contributor chose; none: not given. Only conversations and sessions about the "
+                "paper are used." + (" " + e(facts["left_out"]) if facts["left_out"] else "") + "</p>")
+    if facts["caveat"]:
+        body.append(f'<p class="note">{e(CAVEAT)}</p>')
+    if facts["gaps"]:
+        body.append("<h3>Gaps recorded during collection</h3><ul>"
+                    + "".join(f"<li>{e(str(g))}</li>" for g in facts["gaps"]) + "</ul>")
+
+    body.append("<h2>What is in this folder</h2>")
+    present = set(os.listdir(out)) | {"START_HERE.html", "MANIFEST.txt"}
+    notes = dict(FILE_NOTES)
+    names = [f for f, _ in FILE_NOTES if f in present] + sorted(present - set(notes))
+    rows = []
+    for f in names:
+        p = os.path.join(out, f)
+        size = size_text(os.path.getsize(p)) if os.path.exists(p) and f != "START_HERE.html" else ""
+        rows.append(f'<tr><td><a href="{e(f)}">{e(f)}</a></td><td>{e(notes.get(f, ""))}</td><td class=num>{size}</td></tr>')
+    body.append("<table><tr><th>File</th><th>What it is</th><th class=num>Size</th></tr>" + "".join(rows) + "</table>")
+    body.append(f'<p class="{"note" if not facts["leaks"] else "warn"}"><b>Leak check:</b> {e(facts["leak_text"])}</p>')
+    if facts["review"]:
+        body.append(f'<p class="warn"><b>To review before sending:</b> {e(facts["review"])}</p>')
+
+    colors = "".join(f"--{m}:#{light[m]};" for m in light)
+    dark = "".join(f"--{m}:#{label_pdf.DARK[m]};" for m in light)
+    css = f""":root{{--bg:#fff;--fg:#1d1d1f;--muted:#6e6e73;--line:#e5e5ea;--card:#f6f6f8;--link:#0b57d0;--tp:#ececec;{colors}}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#161618;--fg:#ececf0;--muted:#9a9aa2;--line:#2e2e33;--card:#1f1f23;--link:#8ab4f8;--tp:#333338;{dark}}}}}
+body{{background:var(--bg);color:var(--fg);font:15px/1.55 -apple-system,system-ui,"Segoe UI",sans-serif;margin:0 auto;max-width:860px;padding:28px 16px 60px}}
+h1{{font-size:26px;margin:0 0 2px}} h2{{font-size:19px;margin:34px 0 8px}} h3{{font-size:15px;margin:18px 0 4px}}
+a{{color:var(--link)}} code{{font:13px ui-monospace,Menlo,Consolas,monospace}}
+.kicker{{color:var(--muted);font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin:0 0 4px}}
+.title{{font-size:17px;margin:0 0 14px}} .sub,.mix{{color:var(--muted);font-size:13px}} .mix b{{color:var(--fg)}}
+.note,.warn{{background:var(--card);border-radius:8px;padding:10px 12px;font-size:14px}}
+.warn{{border-left:4px solid #d9822b}}
+table{{border-collapse:collapse;width:100%;font-size:14px}} td,th{{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}}
+th{{color:var(--muted);font-weight:600;font-size:12px}} td.num,th.num{{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}}
+td.lab{{white-space:nowrap}} table.narrow{{width:auto;min-width:420px}} table.narrow td{{padding:4px 28px 4px 8px}}
+.bar{{display:flex;height:22px;border-radius:6px;overflow:hidden;background:var(--line);margin:8px 0 12px}}
+.sw{{display:inline-block;width:13px;height:13px;border-radius:3px;vertical-align:-2px;margin-right:7px}}
+{"".join(f".c-{m}{{background:var(--{m})}}" for m in light)} .c-tp{{background:var(--tp)}}
+ul.open{{list-style:none;padding:0;margin:0}} ul.open li{{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}}
+ul.open a{{font-weight:600;margin-right:10px}} ul.open span{{color:var(--muted);font-size:14px}}"""
+    page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1"><title>How this paper was written</title>'
+            f"<style>\n{css}\n</style></head><body>\n" + "\n".join(body) + "\n</body></html>\n")
+    open(os.path.join(out, "START_HERE.html"), "w", encoding="utf-8").write(page)
+
+
+def review_text(S, out, z, facts):
+    """<data>/REVIEW.txt: the result in a few lines, for the collecting agent to relay (numbers and names only)."""
+    sstyle = {name: text for name, _, _, text in label_pdf.SENTENCE_STYLE}
+    wstyle = {name: text for name, _, _, text in label_pdf.WORD_STYLE}
+    L = ["RESULT (numbers and names only; relay it to the user. Nothing has been sent.)", "", f"Paper: {S.title}"]
+    if facts["sentences"]:
+        L.append("The main text, by sentence (share of words):")
+        w = max(len(sstyle.get(k, k)) for k, _, _ in facts["sentences"])
+        L += [f"  {sstyle.get(k, k):<{w}}  {s:6.1%}  {n:4d} sentences" for k, n, s in facts["sentences"]]
+    if facts["words"]:
+        L.append("The main text, by word: " + ", ".join(f"{wstyle.get(k, k)} {s:.1%}" for k, s in facts["words"]))
+    L.append("What was given, and what the collected data held (the analysis uses only what is about the paper, by its "
+             "own test):")
+    given = {k: v + (f" ({facts['how'][k]})" if k in facts["how"] else "") for k, v in facts["levels"].items()}
+    w1, w2 = max(map(len, given)), max(map(len, given.values()))
+    L += [f"  {k:<{w1}}  {v:<{w2}}  {facts['found'].get(k, '')}".rstrip() for k, v in given.items()]
+    if facts["left_out"]:
+        L.append(facts["left_out"])
+    if facts["caveat"]:
+        L.append("Some sources were left out or selected, so the AI shares are lower bounds.")
+    if facts["gaps"]:
+        L.append(f"Gaps recorded in about.json ({len(facts['gaps'])}; tell the user the ones that matter):")
+        L += ["  - " + " ".join(str(g).split()) for g in facts["gaps"]]
+    else:
+        L.append("Gaps recorded in about.json: none.")
+    L.append("Leak check: " + facts["leak_text"])
+    L.append("To review with the user before sending: " + (facts["review"] or "nothing."))
+    L += ["", "For the user to open:",
+          f"  {os.path.join(out, 'START_HERE.html')}   the result on one page, with links to every file that would be sent"]
+    if os.path.exists(os.path.join(out, "label_pdf.pdf")):
+        L.append(f"  {os.path.join(out, 'label_pdf.pdf')}   their paper with every sentence highlighted by its label")
+    else:
+        L.append("  " + missing_pdf_note(S))
+    if facts["leaks"]:
+        L += ["", "The leak check FAILED, so results.zip was not written. Do not upload anything; tell the user."]
+    else:
+        L += ["", f"Upload only after the user approves, and only this file: {z} ({size_text(os.path.getsize(z))})"]
+    open(os.path.join(S.data, "REVIEW.txt"), "w", encoding="utf-8").write("\n".join(L) + "\n")
+    return L
 
 
 def main():
@@ -157,7 +486,7 @@ def main():
         if os.path.exists(src):
             shutil.copy(src, os.path.join(out, f))
 
-    about = shared_about(json.load(open(os.path.join(S.inp, "about.json"), encoding="utf-8")))
+    about = no_local_paths(shared_about(json.load(open(os.path.join(S.inp, "about.json"), encoding="utf-8"))), S)
     levels, how = settings.source_levels(), settings.source_how()
     about["analysis"] = {
         "sources": {k: (f"{v} ({how[k]})" if k in how else v) for k, v in levels.items()},
@@ -169,17 +498,18 @@ def main():
     }
     notes = os.path.join(S.parsed, "parse_notes.txt")
     if os.path.exists(notes):
-        about["analysis"]["parse_notes"] = open(notes).read().splitlines()
+        about["analysis"]["parse_notes"] = no_local_paths(open(notes).read().splitlines(), S)
     json.dump(about, open(os.path.join(out, "about.json"), "w"), indent=1, ensure_ascii=False)
     for name in ("CHECK_REPORT.txt",):
         for src in (os.path.join(S.data, name), os.path.join(S.inp, name)):
             if os.path.exists(src):
-                shutil.copy(src, os.path.join(out, name))
+                text = open(src, encoding="utf-8", errors="replace").read()
+                open(os.path.join(out, name), "w", encoding="utf-8").write(no_local_paths(no_emails(text), S))
                 break
 
     # summary: headline shares and sources
     rows = list(csv.DictReader(open(os.path.join(out, "word_breakdown.csv"))))
-    lines = [f"# Results: {S.title}", "",
+    lines = [f"# Results: {S.title}", "", "Open START_HERE.html first: it shows these numbers and links to every file.", "",
              "What this folder holds: the final paper text with a label for every word and sentence, the "
              "per-label shares, the first-draft analysis, the relevance check, about.json and the bundle "
              "check, and (if LaTeX is installed) the paper compiled as a PDF with every sentence or word highlighted "
@@ -199,15 +529,21 @@ def main():
               "notes or content: bullet points, an outline, facts, data or comments the person typed in their last "
               "messages before the AI output; instruction only: otherwise; no prompt found: the AI output is not in "
               "the data.", "", "| prompt input | sentences | share of words |", "|---|---|---|"]
+    prompt = []
     for kind in ("notes or content", "instruction only", "no prompt found"):
         sel = [r for r in body if r.get("prompt_input") == kind]
         if sel:
-            lines.append(f"| {kind} | {len(sel)} | {sum(int(r['counted']) for r in sel) / n:.1%} |")
+            prompt.append((kind, len(sel), sum(int(r["counted"]) for r in sel) / n))
+            lines.append(f"| {kind} | {len(sel)} | {prompt[-1][2]:.1%} |")
     left, picked = about["analysis"]["sources_left_out"], about["analysis"]["sources_selected"]
-    lines += ["", "## Sources", "", "| source | given |", "|---|---|"]
-    lines += [f"| {k} | {v} |" for k, v in about["analysis"]["sources"].items()]
+    found = found_per_source(S, levels)
+    lines += ["", "## Sources", "", "| source | given | in the collected data |", "|---|---|---|"]
+    lines += [f"| {k} | {v} | {found.get(k, '')} |" for k, v in about["analysis"]["sources"].items()]
     lines += ["", "all: everything from the writing period that is about the paper; selected: only the chats or sessions "
               "the contributor chose; none: not given."]
+    left_out = left_out_text(about.get("excluded_counts") or {})
+    if left_out:
+        lines.append(left_out)
     if left or picked:
         lines.append(CAVEAT)
     if about.get("gaps"):
@@ -218,14 +554,33 @@ def main():
             w.writerow(["name", "source", "conversation_id", "title"])
             for r in csv.DictReader(open(os.path.join(S.parsed, "chat_conversations.csv"))):
                 w.writerow([settings.conv_name(f"{r['source']}:{r['id']}:x", ""), r["source"], r["id"], r["title"]])
-    leaks, warn = leak_check(S, out)
-    lines += ["", "## Leak check", "",
-              ("Passed: no 8-word run from a chat, a session, a commit or the Overleaf history that is not also in the "
-               "final paper appears in the analysis files" + (", and no conversation title does." if S.get("redact") else "."))
-              if not leaks else
-              "FAILED: " + ", ".join(f"{f}: {n}" for f, n in sorted(leaks.items())) + ". Do not upload; report this."]
-
+    leaks, warn, paper_texts = leak_check(S, out)
+    leak_text = ("Passed: no 8-word run from a chat, a session, a commit or the Overleaf history that is not also in the "
+                 "final paper appears in the analysis files" + (", and no conversation title does." if S.get("redact") else ".")
+                 if not leaks else
+                 "FAILED: " + ", ".join(f"{f}: {n}" for f, n in sorted(leaks.items())) + ". Do not upload; report this.")
+    lines += ["", "## Leak check", "", leak_text]
+    review = []
+    if warn:  # about.json and the check report: listed for the contributor to look at, not blocking
+        review.append("; ".join(f"{f}: {n} run(s)" for f, n in sorted(warn.items())
+                                if "fields" in f or f == "CHECK_REPORT.txt")
+                      + ". These were written during collection; the runs are 8-word runs they share with a chat or "
+                        "a session, usually the collecting agent's own words.")
+    stray = stray_emails(out, paper_texts)
+    if stray:
+        review.append("email addresses that are not in the paper's own text: "
+                      + ", ".join(f"{f}: {n}" for f, n in sorted(stray.items()))
+                      + ". A person may be recorded by address instead of by name (about.json, people); correct it "
+                        "and run the analysis again.")
+    review = " ".join(review)
+    if review:
+        lines += ["", "To review before sending: " + review]
     open(os.path.join(out, "SUMMARY.md"), "w").write("\n".join(lines) + "\n")
+
+    facts = {"sentences": sentence_rows(out), "words": word_rows(out), "prompt": prompt, "levels": levels, "how": how,
+             "found": found, "left_out": left_out, "caveat": bool(left or picked), "gaps": about.get("gaps") or [],
+             "leaks": leaks, "leak_text": leak_text, "review": review}
+    start_page(S, out, facts)
 
     man = []
     for f in sorted(os.listdir(out)):
@@ -233,22 +588,16 @@ def main():
         man.append(f"{hashlib.sha256(b).hexdigest()}  {len(b):>9}  {f}")
     open(os.path.join(out, "MANIFEST.txt"), "w").write("\n".join(man) + "\n")
     z = os.path.join(S.data, "results.zip")
-    if warn:
-        lines.append("To review before sending (written during collection; overlaps with chat or session text, "
-                     "usually your agent's own words): " + "; ".join(f"{f}: {n} run(s)" for f, n in sorted(warn.items())
-                                                                      if "fields" in f or f == "CHECK_REPORT.txt") + ".")
     if os.path.exists(z):
         os.remove(z)
-    if leaks:  # no upload file at all when the check fails
-        print("\n".join(lines))
-        sys.exit(1)
-    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
-        for f in sorted(os.listdir(out)):
-            zi = zipfile.ZipInfo(os.path.join("results", f), date_time=(2026, 1, 1, 0, 0, 0))
-            zi.compress_type = zipfile.ZIP_DEFLATED
-            zf.writestr(zi, open(os.path.join(out, f), "rb").read())
+    if not leaks:  # no upload file at all when the check fails
+        with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in sorted(os.listdir(out)):
+                zi = zipfile.ZipInfo(os.path.join("results", f), date_time=(2026, 1, 1, 0, 0, 0))
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zf.writestr(zi, open(os.path.join(out, f), "rb").read())
     print("\n".join(lines))
-    print(f"\n{out}\n{z}")
+    print("\n" + "\n".join(review_text(S, out, z, facts)))
     if leaks:
         sys.exit(1)
 
