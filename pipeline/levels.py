@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import labels as lb  # noqa: E402
+import match_provenance as mp  # noqa: E402
 import settings  # noqa: E402
 
 UNUSED = "unused part of reply"
@@ -84,7 +85,7 @@ def write_csv(path, rows):
 def main():
     S = settings.parse_args()
     A = S.analysis
-    text = open(os.path.join(S.parsed, "final", S.main_file)).read()
+    text = mp.paper()[0]
     units = [json.loads(l) for l in open(os.path.join(A, "paper_units.jsonl"))]
     flat = lambda s: " ".join(s.split())  # noqa: E731
 

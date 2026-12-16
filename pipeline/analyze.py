@@ -11,7 +11,7 @@ Reads mydata/ (the collected bundle; it leaves the machine only if the contribut
 data), works in aiw_work/ (default: next to mydata), and writes aiw_work/results/ and aiw_work/results.zip: the
 result the contributor may send. Runs, in order: the bundle
 check, parse, provenance, sentences, word breakdown, levels, first drafts, relevance, the colored PDF of the paper
-(label_pdf.py; skipped without LaTeX), and make_results (with
+(label_pdf.py: a zip for Overleaf, and the PDF if LaTeX runs here), and make_results (with
 conversation titles redacted and a leak check). Standard library only; Python >= 3.9.
 
 --leave-out records the contributor's choice of files in aiw_work/settings.json (it holds for later runs too, until
@@ -179,10 +179,22 @@ def main():
             tail = "\n".join(out.splitlines()[-25:])
             raise SystemExit(f"{tail}\n\n{step} failed (exit {code}); nothing to upload yet. Full output: {log_path}")
         note = ""
-        if step == "label_pdf.py" and not os.path.exists(os.path.join(work, "analysis", "label_pdf.pdf")):
-            note = ("; the PDF was skipped (no LaTeX on this computer)"
-                    if not (shutil.which("latexmk") or shutil.which("pdflatex"))
-                    else "; the PDF was skipped (the paper did not compile here)")
+        if step == "label_pdf.py":
+            try:
+                st = json.load(open(os.path.join(work, "analysis", "label_pdf_status.json"),
+                                    encoding="utf-8")).get("sentence", {})
+            except (OSError, ValueError):
+                st = {}
+            n = st.get("latex_errors", 0)
+            if not st.get("pdf"):
+                note = "; no PDF here (" + {"not installed": "no LaTeX on this computer",
+                                            "timeout": "LaTeX did not finish and was stopped"}.get(
+                    st.get("latex"), "the paper did not compile with this computer's LaTeX") + ")"
+            elif n:
+                note = f"; the PDF has {n} LaTeX error{'s' * (n != 1)} and may show wrongly"
+            if note and st.get("zip"):
+                note += (": the zip next to it compiles on Overleaf, so don't install or repair anything "
+                         "(the result below says where it is)")
         print(f"ok ({secs:.0f} s){note}")
     log.close()
     json.dump({"about": key}, open(analysed, "w"))  # what this analysis was made from (see --leave-out)

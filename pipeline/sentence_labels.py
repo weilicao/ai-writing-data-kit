@@ -45,7 +45,7 @@ def words_of(t):
 def main():
     S = settings.parse_args()
     A = S.analysis
-    text = open(os.path.join(S.parsed, "final", S.main_file)).read()
+    text = mp.paper()[0]
     units = [json.loads(l) for l in open(os.path.join(A, "paper_units.jsonl"))]
     rows = OrderedDict((r["id"], OrderedDict((k, v) for k, v in r.items() if k not in ADDED))
                        for r in csv.DictReader(open(os.path.join(A, "level_sentences.csv"))))

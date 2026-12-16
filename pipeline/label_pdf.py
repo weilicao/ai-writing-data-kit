@@ -5,27 +5,36 @@
 
 Copies the paper's full source (--project, or else mydata/paper_source_<project id>.zip: Overleaf's "Download
 Source" of the analysed project, with its figures and style files) and the paper's final files (parsed/final/) on top of it to
-analysis/label_pdf/, rewrites the main .tex and compiles it (latexmk, or pdflatex + bibtex), giving
-analysis/label_pdf.pdf (--by word: label_pdf_words.pdf). Only the text changes: a run of words with the same label
+analysis/label_pdf/, rewrites the paper's .tex files (the main file and the files it includes) and writes:
+  analysis/label_pdf_overleaf.zip   that folder as a zip: upload it to Overleaf (New project > Upload project) to
+                                    see the highlighted paper there, whatever LaTeX this machine has
+  analysis/label_pdf.pdf            the folder compiled here (latexmk, or pdflatex + bibtex), if LaTeX is installed
+                                    and the paper compiles with it
+  analysis/label_pdf_status.json    what happened: zip, PDF, LaTeX errors
+(--by word: label_pdf_words...). Only the text changes: a run of words with the same label
 is wrapped in a color macro; layout, math, citations and figures are the paper's own.
 
-What is colored: the words of the main file that carry a label (scripts/levels.py), outside math, and only where
+What is colored: the words of the paper that carry a label (scripts/levels.py), outside math, and only where
 every enclosing command is an ordinary text command (\\textbf, \\emph, \\caption, \\section, \\footnote, ...), so a
 color never lands in a citation key, a label, a URL or a length. Everything else stays black, as do Template and
-Excluded text and other files (\\input{appendix} etc.). A run is a stretch of words with the same label separated
-only by spaces and punctuation; it never spans a paragraph break, a table cell or a command.
+Excluded text and the appendix. A run is a stretch of words with the same label separated
+only by spaces and punctuation; it never spans a paragraph break, a table cell, a command or two files.
 
 Added to the paper: a color legend at the top of every page, and a last page with the label shares and what each
 label means. A figure file that is missing is drawn as a grey box, so the PDF still compiles from the text alone.
 LaTeX comments, co-author comment macros and \\todo notes print nothing, so the PDF shows only the paper's text.
 Without LaTeX on the machine, or if it fails, the PDF is skipped and the analysis goes on (default --by both).
+LaTeX gets TIMEOUT seconds per run and is then stopped with everything it started: a paper that needs packages this
+machine lacks is not worth repairing here, the zip compiles on Overleaf.
 """
 import argparse
+import bisect
 import csv
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import zipfile
@@ -33,7 +42,10 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import labels as lb  # noqa: E402
 import levels  # noqa: E402
+import match_provenance as mp  # noqa: E402
 import settings  # noqa: E402
+
+TIMEOUT = 240  # seconds for one LaTeX run
 
 # label -> (macro, color, legend text); colors chosen to be told apart as light highlights and in grey print
 SENTENCE_STYLE = [
@@ -74,8 +86,9 @@ TRAIL = re.compile(r"[.,;:!?)'\"]*")
 
 def enclosing(text):
     """For every character, the tuple of commands whose brace argument contains it ('{}' for a bare group)."""
+    # the brace may follow optional arguments in brackets or parentheses: \cmidrule(lr){2-3}
     opener = {m.end() - 1: m.group(1)
-              for m in re.finditer(r"\\([A-Za-z@]+\*?)(?:\s*\[[^\]]*\])*\s*\{", text)}
+              for m in re.finditer(r"\\([A-Za-z@]+\*?)(?:\s*\[[^\]]*\]|\([^()\n]*\))*\s*\{", text)}
     stack, enc, cur = [], [], ()
     closed = (-2, None)  # (position, command) of the last closed group: a group right after it is its next argument
     for i, ch in enumerate(text):
@@ -107,14 +120,22 @@ def math_mask(text):
         spans += [m.span() for m in re.finditer(r"\\begin\{%s\}.*?\\end\{%s\}" % (e, e), text, re.S)]
     # optional arguments of commands (\\[2pt], \\begin{figure}[t], \\includegraphics[width=...]) are not text
     spans += [m.span() for m in re.finditer(r"\\(?:[A-Za-z@]+\*?|\\)\s*\[[^\]]*\]", text)]
+    # nor are arguments in parentheses (\cmidrule(lr){2-3}, \put(0,0)) and a number or length right after a command
+    # (\hskip 2pt, \vskip-1em, \tabcolsep=4pt, \penalty 100)
+    spans += [m.span() for m in re.finditer(r"\\[A-Za-z@]+\*?(?:\[[^\]]*\])?\([^()\n]*\)", text)]
+    spans += [m.span() for m in re.finditer(
+        r"\\[A-Za-z@]+\*?[ \t]*=?[ \t]*[-+]?(?:\d+\.?\d*|\.\d+)[ \t]*(?:pt|em|ex|cm|mm|in|bp|pc|sp|dd|cc|mu|fil+)?(?![A-Za-z])",
+        text)]
     for a, b in spans:
         mask[a:b] = b"\x01" * (b - a)
     return mask
 
 
-def color_runs(text, toks, key_of):
-    """(start, end, macro) runs of same-macro tokens that can be safely wrapped."""
+def color_runs(text, toks, key_of, breaks=()):
+    """(start, end, macro) runs of same-macro tokens that can be safely wrapped. No run crosses a position in
+    `breaks` (where the text of another file starts)."""
     enc, mask = enclosing(text), math_mask(text)
+    cuts = sorted(breaks)
     ok = [t for t in toks if key_of(t) and not mask[t["s"]] and all(c in TEXT_CMDS for c in enc[t["s"]])]
     runs = []
     for t in ok:
@@ -123,7 +144,7 @@ def color_runs(text, toks, key_of):
             a, b, k0, e0 = runs[-1]
             gap = text[b:t["s"]]
             if k == k0 and enc[t["s"]] == e0 and SAFE_GAP.match(gap) and "\n\n" not in gap.replace(" ", "") \
-                    and not mask[b:t["s"]].count(1):
+                    and not mask[b:t["s"]].count(1) and bisect.bisect_right(cuts, a) == bisect.bisect_right(cuts, t["s"]):
                 runs[-1] = (a, t["e"], k, e0)
                 continue
         runs.append((t["s"], t["e"], k, enc[t["s"]]))
@@ -131,7 +152,8 @@ def color_runs(text, toks, key_of):
     for i, (a, b, k, e) in enumerate(runs):
         end = b + TRAIL.match(text, b).end() - b
         nxt = runs[i + 1][0] if i + 1 < len(runs) else len(text)
-        end = min(end, nxt)
+        cut = bisect.bisect_right(cuts, a)
+        end = min(end, nxt, cuts[cut] if cut < len(cuts) else len(text))
         if enc[end - 1] != e:  # trailing punctuation left the run's group
             end = b
         out.append((a, end, k))
@@ -202,8 +224,8 @@ def summary_page(S, kind, legend_items):
                      for name, _, _, text in legend_items] + [r"\end{description}"])
     else:
         lines += [r"\noindent " + esc(WORD_MEANING)]
-    lines += [r"\par\medskip\noindent\textit{Not labeled (black):} math, citations, labels, commands, files other "
-              r"than %s, and the template.\par" % esc(S.main_file)]
+    lines += [r"\par\medskip\noindent\textit{Not labeled (black):} math, citations, labels, commands, the "
+              r"appendix, and the template.\par"]
     return "\n".join(lines) + "\n"
 
 
@@ -229,19 +251,62 @@ def source_zip(S):
     return dest
 
 
+def overleaf_zip(folder, dest):
+    """The folder as a zip that Overleaf takes as a new project (New project > Upload project). The same files
+    give the same zip."""
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+        for root, dirs, names in os.walk(folder):
+            dirs.sort()
+            for name in sorted(names):
+                full = os.path.join(root, name)
+                info = zipfile.ZipInfo(os.path.relpath(full, folder).replace(os.sep, "/"), (2026, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                with open(full, "rb") as f:
+                    z.writestr(info, f.read())
+
+
+def run_latex(cmd, cwd):
+    """Run one LaTeX command. False if it did not finish in TIMEOUT seconds: it is then stopped together with every
+    program it started (latexmk leaves a looping pdflatex behind otherwise)."""
+    own_group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, **own_group)
+    try:
+        p.wait(timeout=TIMEOUT)
+        return True
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+        else:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        p.wait()
+        return False
+
+
 def build(S, by, style, compile_, project=None):
+    """Write the highlighted source, its zip for Overleaf and, if LaTeX runs here, the PDF. Returns what happened:
+    {"zip": bool, "pdf": bool, "latex": "ok" | "not installed" | "failed" | "timeout" | "not run",
+    "latex_errors": number of errors LaTeX reported}."""
     src = os.path.join(S.parsed, "final")
-    out = os.path.join(S.analysis, "label_pdf" + ("" if by == "sentence" else "_words"))
-    dest = os.path.join(S.analysis, "label_pdf.pdf" if by == "sentence" else "label_pdf_words.pdf")
-    if os.path.exists(dest):
-        os.remove(dest)  # never ship a PDF left from an earlier run
+    name = "label_pdf" + ("" if by == "sentence" else "_words")
+    out = os.path.join(S.analysis, name)
+    dest, zdest = os.path.join(S.analysis, name + ".pdf"), os.path.join(S.analysis, name + "_overleaf.zip")
+    status = {"zip": False, "pdf": False, "latex": "not run", "latex_errors": 0}
+    for old in (dest, zdest):
+        if os.path.exists(old):
+            os.remove(old)  # never ship a PDF or a zip left from an earlier run
     if os.path.isdir(out):
         shutil.rmtree(out)
     # the full project (figures, style files) if given, then the paper's final files on top
     shutil.copytree(project or src, out)
     if project:
         shutil.copytree(src, out, dirs_exist_ok=True)
-    text = open(os.path.join(src, S.main_file), encoding="utf-8").read()
+    text, pieces = mp.paper()
     units = [json.loads(l) for l in open(os.path.join(S.analysis, "paper_units.jsonl"))]
     items = SENTENCE_STYLE if by == "sentence" else WORD_STYLE
     macro = {name: m for name, m, _, _ in items}
@@ -255,28 +320,43 @@ def build(S, by, style, compile_, project=None):
         key = {int(w["start"]): macro.get(w["group"])
                for w in csv.DictReader(open(os.path.join(S.analysis, "level_words.csv")))}
     toks = sorted((t for u in units for t in u["tokens"]), key=lambda t: t["s"])
-    runs = color_runs(text, toks, lambda t: key.get(t["s"]))
-    pieces, pos = [], 0
+    runs = color_runs(text, toks, lambda t: key.get(t["s"]), [p[0] for p in pieces])
+    # the runs are positions in the whole paper's text: put each into the file it comes from
+    where, in_file = mp.locator(pieces), {}
     for a, b, k in runs:
-        pieces += [text[pos:a], "\\%s{" % k, text[a:b], "}"]
-        pos = b
-    pieces.append(text[pos:])
-    new = "".join(pieces)
-    i = new.find("\\begin{document}")
-    j = new.rfind("\\end{document}")
-    if i < 0 or j < 0:
-        raise SystemExit(f"{S.main_file}: no \\begin{{document}} / \\end{{document}}")
-    new = (new[:i] + preamble(style, by, items, S.title, S.comment_macros or ()) + new[i:j] + summary_page(S, by, items) + new[j:])
-    open(os.path.join(out, S.main_file), "w", encoding="utf-8").write(new)
+        i, path, at = where(a)
+        in_file.setdefault(path, []).append((at, at + b - a, k))
+    for path in sorted(set(in_file) | {S.main_file}):
+        old = open(os.path.join(src, path)).read()
+        parts, pos = [], 0
+        for a, b, k in sorted(in_file.get(path, [])):
+            parts += [old[pos:a], "\\%s{" % k, old[a:b], "}"]
+            pos = b
+        new = "".join(parts) + old[pos:]
+        if path == S.main_file:
+            i = new.find("\\begin{document}")
+            j = new.rfind("\\end{document}")
+            if i < 0 or j < 0:
+                raise SystemExit(f"{S.main_file}: no \\begin{{document}} / \\end{{document}}")
+            new = (new[:i] + preamble(style, by, items, S.title, S.comment_macros or ()) + new[i:j]
+                   + summary_page(S, by, items) + new[j:])
+        open(os.path.join(out, path), "w", encoding="utf-8").write(new)
     colored = sum(1 for t in toks if any(a <= t["s"] < b for a, b, _ in runs))
     print(f"{by}: {len(runs)} colored runs, {colored} of {len(toks)} labeled words colored; source in {out}")
-    if not compile_:
-        return
     base = os.path.splitext(S.main_file)[0]
+    pdf = os.path.join(out, base + ".pdf")
+    if os.path.exists(pdf):
+        os.remove(pdf)  # a PDF that came with the paper's source is not the highlighted paper
+    overleaf_zip(out, zdest)
+    status["zip"] = True
+    print(f"wrote {zdest} (to see the highlighted paper on Overleaf: New project > Upload project; if it has "
+          f"several main files, set Menu > Main document to {S.main_file})")
+    if not compile_:
+        return status
     if not shutil.which("latexmk") and not shutil.which("pdflatex"):
-        print(f"no LaTeX on this machine (latexmk / pdflatex): the PDF was not made; to see it, compile {out} "
-              "(e.g. upload the folder to Overleaf)")
-        return
+        status["latex"] = "not installed"
+        print("no LaTeX on this machine (latexmk / pdflatex): the PDF was not made here; the zip compiles on Overleaf")
+        return status
     if shutil.which("latexmk"):
         cmd = [["latexmk", "-pdf", "-f", "-interaction=nonstopmode", "-quiet", S.main_file]]
     else:
@@ -284,13 +364,23 @@ def build(S, by, style, compile_, project=None):
                ["pdflatex", "-interaction=nonstopmode", S.main_file],
                ["pdflatex", "-interaction=nonstopmode", S.main_file]]
     for c in cmd:
-        subprocess.run(c, cwd=out, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
-    pdf = os.path.join(out, base + ".pdf")
+        if not run_latex(c, out):
+            status["latex"] = "timeout"
+            print(f"LaTeX did not finish in {TIMEOUT} s and was stopped; the PDF was not made here. Do not repair "
+                  "the paper or install packages for it: the zip compiles on Overleaf")
+            return status
+    log = os.path.join(out, base + ".log")
+    if os.path.exists(log):
+        status["latex_errors"] = sum(l.startswith("! ") for l in open(log, encoding="utf-8", errors="replace"))
     if os.path.exists(pdf):
         shutil.copy(pdf, dest)
-        print("wrote", dest)
+        status.update(pdf=True, latex="ok")
+        print("wrote", dest + (f" (LaTeX reported {status['latex_errors']} errors: parts of it may show wrongly; "
+                                "the zip compiles on Overleaf)" if status["latex_errors"] else ""))
     else:
-        print(f"LaTeX did not produce a PDF; see {os.path.join(out, base + '.log')}")
+        status["latex"] = "failed"
+        print(f"LaTeX did not produce a PDF here (see {log}); the zip compiles on Overleaf")
+    return status
 
 
 def main():
@@ -302,12 +392,19 @@ def main():
     a, rest = ap.parse_known_args()
     sys.argv = [sys.argv[0]] + rest
     S = settings.parse_args()
+    done, compile_ = {}, not a.no_compile
     for by in (["sentence", "word"] if a.by == "both" else [a.by]):
         try:
             project = os.path.abspath(a.project) if a.project else source_zip(S)
-            build(S, by, a.style, not a.no_compile, project)
+            done[by] = build(S, by, a.style, compile_, project)
+            done[by]["figures"] = bool(project)
+            if done[by]["latex"] == "timeout":
+                compile_ = False  # the second one would only wait as long again
         except Exception as e:  # the PDF is a view of the results, never a reason to stop the analysis
             print(f"label_pdf ({by}) failed: {type(e).__name__}: {e}")
+            done[by] = {"zip": False, "pdf": False, "latex": "not run", "latex_errors": 0, "error": type(e).__name__}
+    with open(os.path.join(S.analysis, "label_pdf_status.json"), "w", encoding="utf-8") as f:
+        json.dump(done, f, indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":

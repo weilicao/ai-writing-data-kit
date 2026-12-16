@@ -84,16 +84,17 @@ Three things to settle before you write to the user:
 
 Then run `python3 -I pipeline/find_sessions.py`. It prints counts and names only:
 
-- **setup:** Python, and the optional programs. Without LaTeX the colored PDF of the paper is skipped and
-  everything else works; don't install anything without asking (section 11).
+- **setup:** Python, and the optional programs. Without LaTeX the highlighted PDF of the paper is not compiled
+  on this computer; the user can still see it on Overleaf (section 11), and everything else works. Don't install
+  anything for it.
 - **local session stores:** which coding agents have sessions on this computer.
 - **other machines:** hints of servers or clusters where an agent may have run (section 6a).
 
 Then send **one message** with the four questions below. Keep it short and in plain words; this wording works
 (adapt it, keep the content). If you have a multiple-choice question tool, use it for questions 2 to 4. Don't
 recite the setup check: mention only what is missing and what that changes for them (for example: "LaTeX isn't
-installed here, so I can't compile the highlighted PDF; you'll get everything else, and the PDF can be compiled
-on Overleaf").
+installed here, so I can't compile the highlighted PDF; you'll get everything else, and a zip that shows the
+highlighted paper on Overleaf").
 
 > I'll collect, **on this computer**, what you choose to share about how one paper was written, analyse it here,
 > and show you the result. Nothing is sent until you approve it, and you choose which result files to send (your
@@ -260,13 +261,14 @@ poll it, so your tool call doesn't time out.
    the first draft may have been written elsewhere. Ask the user; if it was another Overleaf project, ask for its
    link and add it; otherwise record where it was written in `gaps`.
 
-10. **The paper's source, for the colored PDF.** The results include the paper compiled as a PDF with every
-   sentence highlighted by its label; for its figures and style files the analysis needs the project's source.
+10. **The paper's source, for the highlighted paper.** The user sees their paper with every sentence highlighted
+   by its label, as a PDF and as a zip for Overleaf; for its figures and style files the analysis needs the
+   project's source.
    For each project, in the Overleaf tab, `fetch("/project/<id>/download/zip", {credentials: "include"})` (the
    project menu's Download → Source; a zip of a few MB) and save it as a download named
    `paper_source_<id>.zip`, as in section 2; move it into `mydata/`, unopened. The analysis uses the one of the
-   project it analyses (the one with the most edits). If the user would rather not, leave them out: the PDF is
-   then made from the .tex files alone, with grey boxes for figures.
+   project it analyses (the one with the most edits). If the user would rather not, leave them out: the
+   highlighted paper is then made from the .tex files alone, with grey boxes for figures.
 
 **The writing period ("window"):** from 7 days before the first text edit to 7 days after the last, over all
 the projects. A text edit is an update with at least one `i` or `d` segment, ignoring updates whose
@@ -408,7 +410,7 @@ of agents that ran on a server stay on that server until the user downloads them
   For each host it prints the download command.
 - **Download each server's sessions to the laptop.** For each host the user confirms, ask before connecting, then
   run the printed command from the laptop, e.g.
-  `ssh HOST 'cd ~ && find .claude/projects .codex/sessions .codex/archived_sessions .gemini/tmp -type f -newermt <since> 2>/dev/null | tar czf ~/agent_sessions.tgz -T -' && scp HOST:agent_sessions.tgz agent_sessions_HOST.tgz && ssh HOST rm ~/agent_sessions.tgz`.
+  `ssh HOST 'cd ~ && find .claude/projects .codex/sessions .codex/archived_sessions .gemini/tmp -type f -newermt <since> 2>/dev/null | tar czf agent_sessions.tgz -T -' && scp HOST:agent_sessions.tgz agent_sessions_HOST.tgz && ssh HOST rm agent_sessions.tgz`.
   If `ssh` needs a password or a second factor, give the user the command to run in their own terminal. Extract
   the archive to a temporary folder, filter it like local files into `agent_logs/<tool>/<HOST>/`, and delete the
   archive and the folder. With **selected**, ask the user which session folders (projects) to download instead
@@ -577,10 +579,24 @@ not also in the final paper may appear in any analysis file of the results.
   the paper's own text is listed there too (usually a person recorded by address instead of by name: correct
   `people` in `about.json` and run again).
 
-The colored PDF (`label_pdf.pdf`, `label_pdf_words.pdf`) needs LaTeX on this machine (`latexmk` or `pdflatex`, e.g.
-TeX Live or MacTeX). Without it, or if the paper doesn't compile, the PDF is skipped and everything else goes on;
-tell the user, and if they want to see it, they can upload `aiw_work/analysis/label_pdf/` to Overleaf as a new
-project and compile it there (it isn't sent). Don't install LaTeX without asking: it is a large download.
+**The highlighted paper** comes in two forms:
+
+- `aiw_work/analysis/label_pdf_overleaf.zip` is always written: the paper's source with every sentence wrapped in
+  its label's color (`label_pdf_words_overleaf.zip`: every word). On overleaf.com, **New project → Upload
+  project** takes the zip, and the highlighted paper compiles there as the paper itself does. The zips stay on
+  this computer; they are not part of the results.
+- `label_pdf.pdf` and `label_pdf_words.pdf` are that source compiled on this computer, if it has LaTeX (`latexmk`
+  or `pdflatex`) and the paper compiles with it.
+
+A laptop's LaTeX often lacks packages that Overleaf has. **Don't install LaTeX or packages, and don't change the
+paper or `pipeline/` to make the PDF compile here:** the step gives LaTeX four minutes per run, then stops it,
+and everything else goes on. If the `RESULT` block says the PDF was not made, or that it has LaTeX errors, tell
+the user and give them the zip to upload. If they want the study team to get the PDF too, they download it from
+Overleaf, you save it as `aiw_work/analysis/label_pdf.pdf`, and you run
+`python3 -I pipeline/analyze.py mydata --results-only`.
+
+A paper split over several files (`\input{sections/intro}`, an appendix in its own file) is analysed as one text:
+the main file with its `\input`, `\include` and `\subfile` files put in place.
 
 If a step fails on a format difference in a file you wrote, fix that file's format to match this document and run
 again. Don't change `pipeline/`; if it fails anyway, record the error message (not data) in `notes`.
@@ -591,6 +607,8 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
    Linux `xdg-open`, or give them the path): one page with the shares, what each label means, what each source
    held, the gaps, and a link to every file that would be sent. Open `aiw_work/results/label_pdf.pdf` too, if it
    was made: their paper itself, with every sentence highlighted by its label (`label_pdf_words.pdf`: by word).
+   If it was not made, or the `RESULT` block says it has LaTeX errors, give them the zip for Overleaf instead
+   (section 11).
    Then tell them, **in a few lines** (the page has the details, so don't repeat them all):
    - the shares by sentence, from the `RESULT` block that `analyze.py` printed;
    - what was used, in a line or two: the Overleaf projects, the writing period, and how much each source held

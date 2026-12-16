@@ -36,7 +36,8 @@ What happens next:
    its settings, your agent's app may ask your permission before it runs the kit's scripts or reads a page in
    your browser.
 3. **It shows you the result:** one page with the numbers (`START_HERE.html`) and your paper highlighted by label
-   (`label_pdf.pdf`). You can ask it to change things first, for example to leave out a source.
+   (`label_pdf.pdf`, or a zip you upload to Overleaf to see it there). You can ask it to change things first, for
+   example to leave out a source.
 4. **Nothing is sent until you approve it.** You choose which result files to send, and how: your agent uploads
    them to my Duke Box folder (only the study team can see it), you upload them yourself, or you send them to me
    another way.
@@ -131,8 +132,9 @@ collected data is sent only if you choose to share the raw data; otherwise only 
 
 - **What do I need?** Chrome, a coding agent on your laptop running a top model (Claude Opus 5.5 level or better:
   the instructions are long, and the data is private), and Python 3.9 or newer (your agent checks). LaTeX is
-  optional: with it, the highlighted PDF is made on your computer; without it, you get everything else, and your
-  agent tells you how to compile the PDF on Overleaf.
+  optional: with it, the highlighted PDF is made on your computer. Without it, or if your LaTeX lacks a package
+  the paper needs, you get everything else and a zip: upload it to Overleaf (New project → Upload project) and
+  the highlighted paper compiles there. Your agent should not install anything for this.
 - **How much of my usage does one run take?** About as much as a short coding session. In a trial with Claude
   Opus 5.5, one run took 6 minutes and about 30 model calls: 2.2 million input tokens (almost all of them cached)
   and 25,000 output tokens, about $1.40 at API prices. That trial started with the browser downloads already on

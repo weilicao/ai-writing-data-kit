@@ -20,6 +20,7 @@ text, attachments. Rows from bundles also carry `label` (the provenance label ma
 import glob
 import json
 import os
+import posixpath
 import re
 import subprocess
 from collections import Counter
@@ -135,6 +136,58 @@ def inputs(finals, main):
             name = m.group(1).strip()
             todo += [n for n in (name, name + ".tex") if n in finals]
     return out
+
+
+INPUT_CMD = re.compile(r"\\(input|include|subfile)\s*\{([^{}]+)\}")
+
+
+def flatten(finals, main):
+    """The paper as one text: `main` with each \\input{f}, \\include{f} and \\subfile{f} of its document body
+    (outside comments) replaced by the text of that .tex file, and so on inside those files. A command that names
+    no .tex file among `finals` stays as it is; so do the commands of the preamble (macro files hold no paper text).
+    Returns (text, pieces), where pieces = [(start in the text, file, start in the file, length)], in order, says
+    which file each stretch of the text comes from. A paper kept in one file gives that file's text as one piece."""
+    out, pieces, pos, used = [], [], [0], {main}
+
+    def emit(path, a, b):
+        if b > a:
+            out.append(finals[path][a:b])
+            if pieces and pieces[-1][1] == path and pieces[-1][2] + pieces[-1][3] == a:
+                pieces[-1] = pieces[-1][:3] + (pieces[-1][3] + b - a,)  # goes on where the last piece stopped
+            else:
+                pieces.append((pos[0], path, a, b - a))
+            pos[0] += b - a
+
+    def find(name, frm):
+        name, folder = name.strip(), posixpath.dirname(frm)
+        for n in ((name,) if name.endswith(".tex") else (name + ".tex", name)):
+            for cand in (posixpath.normpath(n), posixpath.normpath(posixpath.join(folder, n))):
+                if cand.endswith(".tex") and cand in finals:
+                    return cand
+        return None
+
+    def walk(path, a, b):
+        text, last = finals[path], a
+        for m in INPUT_CMD.finditer(text, a, b):
+            if re.search(r"(?<!\\)%", text[text.rfind("\n", 0, m.start()) + 1:m.start()]):
+                continue  # in a comment
+            target = find(m.group(2), path)
+            if target is None or target in used:
+                continue  # not a .tex file of the paper, or already in the text (each file is put in once)
+            used.add(target)
+            emit(path, last, m.start())
+            sub, ta, tb = finals[target], 0, len(finals[target])
+            if m.group(1) == "subfile" and "\\begin{document}" in sub:  # a subfile's own preamble is not text
+                ta = sub.find("\\begin{document}") + len("\\begin{document}")
+                tb = sub.find("\\end{document}", ta) if "\\end{document}" in sub[ta:] else tb
+            walk(target, ta, tb)
+            last = m.end()
+        emit(path, last, b)
+
+    body = finals[main].find("\\begin{document}")
+    emit(main, 0, max(body, 0))
+    walk(main, max(body, 0), len(finals[main]))
+    return "".join(out), pieces
 
 
 def undo_diff(new, segs):

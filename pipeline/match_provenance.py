@@ -38,7 +38,8 @@ ENV = re.compile(r"\\(?:begin|end)\s*\{[^}]*\}(?:\s*\[[^\]]*\])?(?:\s*\{[^{}]*\}
 COMMAND = re.compile(r"\\[A-Za-z]+\*?")
 WORD = re.compile(r"[A-Za-z]+|\d+")
 FLOAT_ENVS = ("table", "table*", "figure", "figure*", "algorithm", "algorithm*")
-BOX_ENVS = ("promptbox", "tcolorbox")  # prompt templates and agent traces, not prose
+BOX_ENVS = ("promptbox", "tcolorbox", "thebibliography")  # prompt templates, agent traces and a reference list
+#                                                           typed into the paper: not prose
 PASTE_MIN_CHARS = 150
 TYPING_MAX_CPS = 15  # ~180 wpm, beyond fast typing
 # Per-paper settings (scripts/settings.py): the files labeled, the comment macros, display names, and the
@@ -234,13 +235,58 @@ def overleaf_author_at(path):
     return at
 
 
-def label_file(path, origin_cache, events, k):
-    text = open(os.path.join(S().parsed, "final", path)).read()
+_PAPER = {}
+APPENDIX = re.compile(r"(?m)^[^%\n]*?(\\appendix(?![A-Za-z])|\\begin\{appendi(?:x|ces)\})")
+
+
+def paper():
+    """(text, pieces): the paper as one text, the main file with its \\input files put in place, and which file
+    each stretch comes from (readers.flatten). Every position in the analysis files is a position in this text;
+    for a paper kept in one file it is the position in that file."""
+    root = os.path.join(S().parsed, "final")
+    key = (root, S().main_file)
+    if key not in _PAPER:
+        finals = {}
+        for folder, _, names in os.walk(root):
+            for name in names:
+                if name.endswith(".tex"):
+                    full = os.path.join(folder, name)
+                    finals[os.path.relpath(full, root).replace(os.sep, "/")] = open(full).read()
+        _PAPER[key] = readers.flatten(finals, S().main_file)
+    return _PAPER[key]
+
+
+def locator(pieces):
+    """A function: position in the paper's text -> (index of its piece, file, position in the file)."""
+    starts = [p[0] for p in pieces]
+
+    def where(pos):
+        i = max(bisect.bisect_right(starts, pos) - 1, 0)
+        return i, pieces[i][1], pieces[i][2] + pos - pieces[i][0]
+    return where
+
+
+def body_span(text):
+    """(start, end) of the text that is analysed: from \\begin{abstract} (without one: from \\maketitle, or the
+    start of the document) to the appendix (\\appendix or an appendix environment; without one: to
+    \\end{document})."""
+    start = text.find("\\begin{abstract}")
+    if start < 0:
+        doc = max(text.find("\\begin{document}"), 0)
+        title = text.find("\\maketitle", doc)
+        start = title + len("\\maketitle") if title >= 0 else doc
+    close = text.find("\\end{document}", start)
+    end = close if close >= 0 else len(text)
+    m = APPENDIX.search(text, start)
+    return start, (m.start(1) if m and m.start(1) < end else end)
+
+
+def label_text(text, origin_cache, k, fallback):
+    """(tokens, labels) of a text; `fallback(position)` labels a word that no k-gram covers."""
     toks = tokenize(text)
     words = [w for w, _, _ in toks]
     shingles = [tuple(words[i:i + k]) for i in range(len(words) - k + 1)]
     origin = origin_cache(set(shingles))
-    fallback = overleaf_author_at(path)
     labels = []
     for i in range(len(toks)):
         # the earliest shingle covering word i decides it; on equal times the leftmost shingle wins
@@ -251,7 +297,27 @@ def label_file(path, origin_cache, events, k):
             labels.append((label, dict(meta, ts=t, ngram_start=j), "shingle"))
         else:
             labels.append((fallback(toks[i][1]), {}, "fallback"))
+    return toks, labels
+
+
+def label_file(path, origin_cache, events, k):
+    text = open(os.path.join(S().parsed, "final", path)).read()
+    toks, labels = label_text(text, origin_cache, k, overleaf_author_at(path))
     return text, toks, labels
+
+
+def label_paper(origin_cache, k):
+    """label_file for the whole paper (paper()): (text, pieces, tokens, labels)."""
+    text, pieces = paper()
+    where, authors = locator(pieces), {}
+
+    def fallback(pos):
+        _, path, at = where(pos)
+        if path not in authors:
+            authors[path] = overleaf_author_at(path)
+        return authors[path](at)
+    toks, labels = label_text(text, origin_cache, k, fallback)
+    return text, pieces, toks, labels
 
 
 def section_index(text):

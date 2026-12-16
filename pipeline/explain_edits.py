@@ -1,7 +1,7 @@
 """Main paper only: say what every sentence is, and show how AI text was changed on its way in.
 
-For each paragraph (and figure/table caption) of example_paper.tex, words are labeled with
-match_provenance. Each sentence with Claude text is aligned word by word against the Claude reply
+For each paragraph (and figure/table caption) of the paper (the main file with its \\input files put in place,
+mp.paper), words are labeled with match_provenance. Each sentence with Claude text is aligned word by word against the Claude reply
 most of its AI words came from:
   kept     Claude's word survives
   removed  Claude's word is gone: changed when pasting (never in Overleaf in that context) or later in Overleaf
@@ -91,11 +91,12 @@ def norm(words):
     return " " + " ".join(words) + " "
 
 
-def overleaf_index():
+def overleaf_index(files):
+    """Insertions and deletions made in Overleaf in `files` (the files that hold the analysed text)."""
     S = settings.current()
     ins, dels = [], []
     for e in mp.load_jsonl("overleaf_edits.jsonl"):
-        if e["file"] != S.main_file or e.get("project", S.get("main_project")) != S.get("main_project"):
+        if e["file"] not in files or e.get("project", S.get("main_project")) != S.get("main_project"):
             continue
         row = (e["span_end_ts"], who((f"human:{me()}" if e["author"] == S.me else
                                       "github-sync" if e["origin"] == "github" else
@@ -197,16 +198,17 @@ def align_sentence(js, words, cat, labs, msgs, ins_events, del_events, removals,
 
 
 def units(text, kind):
-    """Paragraphs of prose between \\begin{abstract} and \\appendix, plus each caption and each float's other
-    text (table cells, figure and algorithm text: kind "table")."""
-    start, end = text.find("\\begin{abstract}"), text.find("\\appendix")
+    """Paragraphs of prose in the analysed part of the paper (mp.body_span: \\begin{abstract} to the appendix), plus
+    each caption and each float's other text (table cells, figure and algorithm text: kind "table")."""
+    start, end = mp.body_span(text)
     out = []
     for m in re.finditer(r"(?s)(?:[^\n]|\n(?!\s*\n))+", text):
         # a paragraph match can start at the newline before \begin{abstract}, so compare its end
         if m.end() <= start or m.start() >= end:
             continue
         for k in ("prose", "caption", "table"):
-            chars = [i for i in range(max(m.start(), start), m.end()) if kind[i] == ("float" if k == "table" else k)]
+            chars = [i for i in range(max(m.start(), start), min(m.end(), end))
+                     if kind[i] == ("float" if k == "table" else k)]
             if not chars:
                 continue
             # split a paragraph that holds several captions into one unit per caption
@@ -223,11 +225,12 @@ def units(text, kind):
 def main():
     S = settings.parse_args()
     events = mp.build_events()
-    text, toks, labels = mp.label_file(S.main_file, mp.make_origin_cache(events, K), events, K)
+    text, pieces, toks, labels = mp.label_paper(mp.make_origin_cache(events, K), K)
     kind = mp.regions(text)
     secs = mp.section_index(text)
     msgs = {m["message_id"]: m for m in mp.load_jsonl("chat_messages.jsonl")}
-    ins_events, del_events = overleaf_index()
+    start, end = mp.body_span(text)
+    ins_events, del_events = overleaf_index({f for at, f, _, n in pieces if at < end and at + n > start})
     replies = rt.reply_sentences(mp.load_jsonl("chat_messages.jsonl"))
     reply_times = [r[0] for r in replies]
 
@@ -315,6 +318,10 @@ def main():
                                      for j, i in enumerate(idx)],
                           "removed_after_end": removals.get(len(idx), [])})
 
+    if not sent_rows:
+        raise SystemExit(f"No sentence of the paper was found in {S.main_file} and the files it includes "
+                         f"({', '.join(sorted({f for _, f, _, _ in pieces}))}): is this the paper's main file? "
+                         "The analysed text runs from \\begin{abstract} to the appendix.")
     out = S.analysis
     with open(os.path.join(out, "paper_sentences.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(sent_rows[0].keys()))

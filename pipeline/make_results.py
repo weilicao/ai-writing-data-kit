@@ -340,15 +340,37 @@ def word_rows(out):
     return [(k, float(rows[k]["share"])) for k in order if k in rows]
 
 
-def missing_pdf_note(S, shared=False):
-    """Why there is no PDF and how to get one. shared: for a file in results/ (no path of this machine)."""
-    folder = "the folder analysis/label_pdf/ of the work folder" if shared else os.path.join(S.analysis, "label_pdf")
-    if shutil.which("latexmk") or shutil.which("pdflatex"):
-        return ("The colored PDF was not made: the paper did not compile on the contributor's computer (the .log "
-                f"file in {folder} says why). To see it, upload that folder to Overleaf as a new project and compile "
-                "it there.")
-    return ("The colored PDF was not made: LaTeX is not installed on the contributor's computer. To see it, upload "
-            f"{folder} to Overleaf as a new project and compile it there.")
+def pdf_note(S, shared=False):
+    """What to tell about the highlighted PDF when it is missing or was compiled with errors, and how to see the
+    paper on Overleaf instead; "" when the PDF is fine. shared: for a file in results/ (no path of this machine)."""
+    try:
+        st = json.load(open(os.path.join(S.analysis, "label_pdf_status.json"), encoding="utf-8")).get("sentence", {})
+    except (OSError, ValueError):
+        st = {}
+    have = os.path.exists(os.path.join(S.analysis, "label_pdf.pdf"))
+    if have and not (st.get("pdf") and st.get("latex_errors")):
+        return ""  # compiled here without errors, or compiled on Overleaf and put here (INSTRUCTIONS.md section 11)
+    z = os.path.join(S.analysis, "label_pdf_overleaf.zip")
+    zip_ = ("label_pdf_overleaf.zip in the folder analysis/ of the work folder (it is not part of the results)"
+            if shared else z)
+    if os.path.exists(z):
+        see = (f"To see the highlighted paper as Overleaf compiles it, upload {zip_} to Overleaf: New project > "
+               "Upload project (label_pdf_words_overleaf.zip next to it: the same, word by word; if Overleaf "
+               f"compiles another file, set Menu > Main document to {S.main_file}).")
+    else:
+        folder = "the folder analysis/label_pdf/ of the work folder" if shared else os.path.join(S.analysis, "label_pdf")
+        see = f"To see it, upload {folder} to Overleaf as a new project and compile it there."
+    if have:
+        n = st["latex_errors"]
+        return (f"label_pdf.pdf was compiled with {n} LaTeX error{'s' * (n != 1)} on the contributor's computer, so "
+                f"parts of it may show wrongly (its LaTeX is not Overleaf's). {see}")
+    why = {"not installed": "LaTeX is not installed on the contributor's computer",
+           "timeout": "LaTeX did not finish on the contributor's computer and was stopped",
+           "failed": "the paper did not compile with the LaTeX on the contributor's computer"}.get(
+        st.get("latex"), "LaTeX is not installed on the contributor's computer"
+        if not (shutil.which("latexmk") or shutil.which("pdflatex")) else
+        "the paper did not compile with the LaTeX on the contributor's computer")
+    return f"The highlighted PDF was not made: {why}. {see}"
 
 
 def start_page(S, out, facts):
@@ -422,9 +444,9 @@ def start_page(S, out, facts):
             body.append(f"<li><span>{f}: not sent (the contributor's choice)</span></li>")
         elif os.path.exists(os.path.join(out, f)):
             body.append(f'<li><a href="{f}">{f}</a><span>{what}</span></li>')
-        elif f == "label_pdf.pdf":
-            body.append(f"<li><span>{e(missing_pdf_note(S, shared=True))}</span></li>")
     body.append("</ul>")
+    if "label_pdf.pdf" not in not_sent and pdf_note(S):
+        body.append(f'<p class="sub">{e(pdf_note(S, shared=True))}</p>')
 
     body.append("<h2>What the analysis could see</h2>")
     how, found = facts["how"], facts["found"]
@@ -529,8 +551,9 @@ def review_text(S, out, z, facts):
           f"  {where('START_HERE.html')}   the result on one page, with links to every file that would be sent"]
     if os.path.exists(where("label_pdf.pdf")):
         L.append(f"  {where('label_pdf.pdf')}   their paper with every sentence highlighted by its label")
-    else:
-        L.append("  " + missing_pdf_note(S))
+    if pdf_note(S):
+        L.append("  " + pdf_note(S) + " Tell the user this; do not install LaTeX or packages and do not change the "
+                 "paper to make it compile here.")
     if facts["leaks"]:
         L += ["", "The leak check FAILED, so results.zip was not written. Do not send anything; tell the user."]
     elif not facts["share"]:
@@ -581,6 +604,9 @@ def main():
         "redacted": bool(S.get("redact")),
         "note": CAVEAT,
     }
+    version = os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION")
+    if os.path.exists(version):  # the published kit says which version of the analysis made these results
+        about["analysis"]["pipeline"] = open(version, encoding="utf-8").read().strip()
     notes = os.path.join(S.parsed, "parse_notes.txt")
     if os.path.exists(notes):
         about["analysis"]["parse_notes"] = no_local_paths(open(notes).read().splitlines(), S)
