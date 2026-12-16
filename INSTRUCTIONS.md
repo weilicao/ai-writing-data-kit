@@ -20,12 +20,17 @@ and how.
 - **The raw data, only if the user chooses to share it for future research:** `mydata.zip`, the folder you
   collected (the Overleaf history, the chats, the sessions, the Git history).
 
+**The raw data is a question of its own.** It is what helps future research most, and it is also what people are
+least sure about giving. So it is not one of the consent questions of step 1: you ask it by itself at the end
+(section 12, step 3), when the user has seen their result and what was collected, you say why it matters, and
+you take their answer as it is.
+
 Unless the user shares the raw data, the chats, the sessions and the histories (`mydata/`) never leave their
 machines; `aiw_work/bundle`, `aiw_work/parsed` and `aiw_work/analysis` never do. What is sent is kept by the study
 team: it is not released publicly, and is shared with other researchers only on request.
 
 Work out everything you can yourself. Ask the user only for what is listed in step 1 and in section 12. This file
-is long (about 700 lines): read all of it before you start, in parts if your tool cuts long files short.
+is long (about 750 lines): read all of it before you start, in parts if your tool cuts long files short.
 
 Study contact: Weili Cao, weili.cao@duke.edu. Upload link (Duke Box File Request; only the study team can see
 uploads): https://duke.app.box.com/f/b381de52ca74476dbe81feb0e857347f
@@ -40,7 +45,8 @@ uploads): https://duke.app.box.com/f/b381de52ca74476dbe81feb0e857347f
 | 4 | `about.json` (8), keep what is about the paper (9), check (10) | nothing |
 | 5 | Analysis (11): one command, a few minutes | nothing |
 | 6 | Review (12): show them the result | looks at one page and a PDF |
-| 7 | Send (12): the result files they choose, the way they choose; the raw data only if they chose to share it | chooses and approves first |
+| 7 | What to send (12): which result files; then, **in a question of its own**, whether they also share the raw data for future research | chooses the files; answers yes, no or not yet |
+| 8 | Send (12): what they chose, the way they choose | approves first |
 
 **Keep the user informed without making them work.** When a step ends, tell them in one line what you got (counts
 only) and what comes next. After the first message, come back with a question only when you need them: a login, a
@@ -91,7 +97,8 @@ Then run `python3 -I pipeline/find_sessions.py`. It prints counts and names only
 - **other machines:** hints of servers or clusters where an agent may have run (section 6a).
 
 Then send **one message** with the four questions below. Keep it short and in plain words; this wording works
-(adapt it, keep the content). If you have a multiple-choice question tool, use it for questions 2 to 4. Don't
+(adapt it, keep the content). If you have a multiple-choice question tool, use it for questions 2 to 4 (question 4
+as three yes-or-no questions). Don't
 recite the setup check: mention only what is missing and what that changes for them (for example: "LaTeX isn't
 installed here, so I can't compile the highlighted PDF; you'll get everything else, and a zip that shows the
 highlighted paper on Overleaf").
@@ -99,7 +106,7 @@ highlighted paper on Overleaf").
 > I'll collect, **on this computer**, what you choose to share about how one paper was written, analyse it here,
 > and show you the result. Nothing is sent until you approve it, and you choose which result files to send (your
 > paper with a label on every sentence, and statistics) and how. Your chats, sessions and edit histories stay
-> here unless you choose to share them as raw data. I need four things:
+> on this computer unless you decide otherwise at the end ("One thing for later", below). I need four things:
 >
 > **1. Which paper?** Its Overleaf link(s): every project that holds it, including the one where the first draft
 > was written (and any arXiv, camera-ready or resubmission copy).
@@ -117,11 +124,16 @@ highlighted paper on Overleaf").
 > another computer, for example a university server? *(Say which tools you found sessions of on this one, and
 > name the hosts `find_sessions.py` hinted at, if any.)*
 >
-> **4. Your consent**, in four short questions. *(The questions a to d below, word for word, each with its own
-> answer.)*
+> **4. Your consent**, in three short questions. *(The questions a to c below, word for word, each with its own
+> answer; then the sentence about what happens to what they send.)*
+>
+> **One thing for later, nothing to decide now.** When you have seen your result, I'll ask you one more question,
+> separately: whether you would also share the raw data (the chats, sessions and edit histories themselves) for
+> future research. It is what helps future research most, and it is your choice.
 >
 > For the browser steps, please be logged in, in Chrome, to Overleaf and to the chat sites you let me use.
-> You can do something else while I work; I'll come back when I need you.
+> You can do something else while I work; I'll come back when I need you (your app may still ask you to allow
+> some of my steps).
 
 What to do with each answer:
 
@@ -169,22 +181,24 @@ What to do with each answer:
 3. **Other machines.** On this computer you look in every session store anyway (section 6), so the user only
    has to tell you about other machines; for each one they name, follow section 6a. Record the coding agents
    they mention, and the ones you find, in `coding_agents_used`.
-4. **Consent:** four short questions, word for word, each with its own yes or no (never one "yes to all" that
+4. **Consent:** three short questions, word for word, each with its own yes or no (never one "yes to all" that
    you assume):
-   - **a.** *"May I collect and analyse, on this computer, what you chose in question 2?"* If no, stop.
+   - **a.** *"May I collect and analyse, on this computer, what you chose in question 2?"* If no, stop: nothing
+     has been collected, and nothing is sent.
    - **b.** *"May the results be shared with the study team? They are your paper's final text with a label for
      every part, statistics, and the names of the co-authors who edited it. You see them first, and you choose
      which files to send and how."* If no, go on: the results are theirs to keep, and nothing is sent.
    - **c.** *"May short excerpts of the paper be quoted in publications?"*
-   - **d.** *"Optional: would you also share the raw data for future research? That is everything collected
-     here, as it is: the Overleaf history with your co-authors' edits and comments, and your chats and
-     coding-agent sessions about the paper. You can also decide at the end, after you have seen what it holds."*
-     Yes, no, or decide at the end.
 
    End question 4 with this sentence, in these words: *"What you send is kept by the study team. It is not
    released publicly, and is shared with other researchers only on request."*
 
-Record the choices in `about.json` → `sources` and the four answers in `consent` (section 8). Ask them to log in,
+   **The raw data is not one of these questions.** In this message, only tell them that the question will come
+   at the end (the paragraph "One thing for later" above): don't ask for an answer now, and don't count a yes to
+   a, b or c as a yes to it. You ask it by itself in section 12, step 3. If they answer it now anyway, record
+   their answer in `about.json` right away; step 3 says what to do with it at the end.
+
+Record the choices in `about.json` → `sources` and the three answers in `consent` (section 8). Ask them to log in,
 in Chrome, to Overleaf and to
 every chat site they chose to share by **browser**. You need a way to run JavaScript in their logged-in Chrome tabs
 (e.g. Claude in Chrome); if you don't have one, write each browser step as a script they paste into the console
@@ -451,7 +465,7 @@ of agents that ran on a server stay on that server until the user downloads them
 
 ```json
 {
-  "kit_version": "instructions-6",
+  "kit_version": "instructions-7",
   "collected_by": "<your name and model>",
   "paper": {"title": "", "overleaf_projects": [{"project_id": "", "name": "", "first_edit": "", "last_edit": "",
             "text_edits": 0, "tex_files": [], "github_sync": null}], "text_files": [], "comment_macros": []},
@@ -482,10 +496,12 @@ of agents that ran on a server stay on that server until the user downloads them
 
 - `paper.title`: the title as the paper's main file gives it (`\title{...}`, or the venue's own command such as
   `\icmltitle{...}`), without LaTeX commands; if you can't find one, the name of the Overleaf project.
-- `consent`: the four answers from step 1 (questions a to d, in this order), each `true` or `false`.
-  `share_raw_data_for_future_research` is `null` while the user has not decided; ask again in section 12. The
-  check stops unless `analyse_on_this_computer` is true. With `share_results` false the analysis still runs, for
-  the user's own use, and writes no `results.zip`.
+- `consent`: the three answers from step 1 (questions a to c, in this order), each `true` or `false`, and
+  `share_raw_data_for_future_research`: `null` until the user answers the raw-data question (section 12, step 3;
+  earlier only if they answer before you ask), then `true` or `false`. It stays `null` if they want to decide
+  later. The check stops unless
+  `analyse_on_this_computer` is true. With `share_results` false the analysis still runs, for the user's own use,
+  and writes no `results.zip`.
 - `sources`: the user's choices from step 1: `share` is `all`, `selected` or `none`; `how` is `browser`,
   `computer-use`, `export`, `manual` (chats) or `files` (sessions, Git). Keep their choice even when a source
   turned out to hold nothing or could not be collected (say why in `gaps`): the results show this table with what
@@ -553,7 +569,7 @@ reports as problems, and read its notes: some ask for a question to the user. In
   `github_sync` or Git authors (emails inside the paper's own files, e.g. in `.sty` headers, stay). Chat and
   session files are kept unchanged, whatever they contain: they stay on this computer, unless the user shares
   the raw data, and then they go as they are (section 12). `pack` leaves any email address still in an Overleaf
-  file's user entries out of the zip.
+  file's user entries, and any `email` entry of `about.json`, out of the zip.
 - **The contributor:** `about.json` → `contributor` names one of the history's users (section 8).
 
 ## 11. Analyse on this machine
@@ -654,39 +670,76 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
    data or `pipeline/` to make a label come out differently.** If they still say a label is wrong, add it to `about.json` →
    `label_feedback` (section 8) and run `python3 -I pipeline/analyze.py mydata --results-only`: their view goes
    with the results, next to the label the analysis gave.
-2. **Ask what to send**, in one message (with a multiple-choice tool if you have one). Nothing is sent before
-   they answer.
-   - **The results** (skip this if they answered no to consent question b):
-     - *all the files* (recommended);
-     - *only the numbers:* the shares and counts, with the title, the section names and the people's names, but
-       no sentence of the paper;
-     - *let me pick:* show them the table "What is in this folder" of `START_HERE.html` (it says which files
-       hold text of the paper), and they name the files to leave out;
-     - *nothing:* record it as a no to consent question b (`share_results`: false); `--results-only` (below)
-       then writes no `results.zip`.
-   - **The raw data**, unless they answered no to consent question d: ask question d again now, in its words.
-     First tell them what the raw data holds, from the `CONTENTS` part of `mydata/CHECK_REPORT.txt` (counts and
-     names only: projects, conversations, sessions, commits), that the chats and sessions go as they are, that
-     `mydata_REVIEW.txt` lists them by title, and that they can take items out first (remove them from
-     `mydata/`, add them to `excluded`, and run `analyze.py` again). If their co-authors don't know that their
-     edits and comments are in the Overleaf history, they should ask them first.
+2. **Ask which result files to send** (with a multiple-choice tool if you have one; skip this step if they
+   answered no to consent question b). Ask only this here: the raw data is step 3, and how to send is step 4.
+   - *all the files* (recommended);
+   - *only the numbers:* the shares and counts, with the title, the section names and the people's names, but
+     no sentence of the paper;
+   - *let me pick:* show them the table "What is in this folder" of `START_HERE.html` (it says which files
+     hold text of the paper), and they name the files to leave out;
+   - *nothing:* record it as a no to consent question b (`share_results`: false); `--results-only` (below)
+     then writes no `results.zip`.
 
-   Record the final answer to question d in `about.json` → `consent`, then build what they chose, in this order:
-   - **The results:**
-     - if they leave files out: `python3 -I pipeline/analyze.py mydata --leave-out FILE...` (`--leave-out text`
-       for "only the numbers"). The choice holds for later runs; `--leave-out` with no name undoes it, and all
-       files are sent again.
-     - if only a consent answer or `label_feedback` changed: `python3 -I pipeline/analyze.py mydata
-       --results-only`. It changes nothing about which files are sent.
+   Then build what they chose:
+   - if they leave files out: `python3 -I pipeline/analyze.py mydata --leave-out FILE...` (`--leave-out text`
+     for "only the numbers"). The choice holds for later runs; `--leave-out` with no name undoes it, and all
+     files are sent again.
+   - if only a consent answer or `label_feedback` changed: `python3 -I pipeline/analyze.py mydata
+     --results-only`. It changes nothing about which files are sent.
 
-     Either takes seconds: the analysis is not run again, `results.zip` is built without the left-out files
-     (they are kept in `aiw_work/not_sent/`), and the results record what they chose. `about.json` and
-     `MANIFEST.txt` always go: they hold the consent, the choices and the list of what is sent.
-   - **The raw data:** `python3 -I pipeline/bundle.py pack mydata` if they share it. It runs the check, refuses
-     without that consent, and writes `mydata.zip` next to `mydata/`: every file as it is, except that
-     `about.json` goes without their email address and the Overleaf files without any email address left in
-     their user entries.
-3. **Ask how they want to send it**, and do only that:
+   Either takes seconds: the analysis is not run again, `results.zip` is built without the left-out files
+   (they are kept in `aiw_work/not_sent/`; tell the user, since a file you opened for them may have moved
+   there), and the results record what they chose. `about.json` and `MANIFEST.txt` always go: they hold the
+   consent, the choices and the list of what is sent.
+3. **Ask about the raw data, by itself.** Whether they also share the raw data for future research is what the
+   study hopes for most, and what people most often hesitate over. So it gets a message of its own: send it when
+   step 2 is settled, and never in the same message, or the same multiple-choice form, as the result files or
+   the way of sending. Ask every user, also one who shares no result file: the two answers don't depend on each
+   other. Keep it to a few lines, with these five things:
+   - **the question:** *"One more question, separate from your results: would you also share the raw data for
+     future research?"*
+   - **why it matters:** *"The labels are only a summary. How people prompt, what they change in what the AI
+     wrote, and how a paper grows can only be studied from the raw data. With it, the study can also analyse
+     your paper again when the method improves, without asking you to run anything. So this is what helps
+     future research most."*
+   - **what it holds:** everything you collected, as it is: the Overleaf history with their co-authors' edits and
+     comments, their chats and coding-agent sessions about the paper, and the Git history. Give the counts
+     (projects, edits, conversations, sessions, commits: the `RESULT` block and the `CONTENTS` part of
+     `mydata/CHECK_REPORT.txt` have them; counts and names only). Say that the account email addresses, theirs
+     and their co-authors', are left out, and that an address written in the paper or in a chat stays.
+     `mydata_REVIEW.txt` lists the chats and sessions by title, and they can take items out first (remove them
+     from `mydata/`, add them to `excluded`, and run `analyze.py` again: the results are then worked out without
+     those items).
+   - **what happens to it:** *"It is kept by the study team. It is not released publicly, and is shared with
+     other researchers only on request."*
+   - **that it is their choice:** *"It is optional, and a no changes nothing else. You can say yes, no, or not
+     yet, for example to ask your co-authors first."* If their co-authors don't know that their edits and
+     comments are in the Overleaf history, they should ask them first.
+
+   Record the answer in `about.json` → `consent` → `share_raw_data_for_future_research`. After a yes or a no,
+   run `python3 -I pipeline/analyze.py mydata --results-only`, so that the results show it (not needed if the
+   answer was already recorded when the analysis last ran). Then:
+   - **yes** (`true`): run `python3 -I pipeline/bundle.py pack mydata`. It runs the check, refuses without that
+     consent, and writes `mydata.zip` next to `mydata/`: every file as it is, except that `about.json` goes
+     without their email address (or any other `email` entry) and the Overleaf files without any email address
+     left in their user entries. If they had already sent the results, they need not send them again:
+     `mydata.zip` carries the answer in its own `about.json`.
+   - **no** (`false`): go on. A no is a complete answer: don't ask again, and don't argue.
+   - **not yet**, or no clear answer (it stays `null`, and there is nothing to run): go on with the results.
+     Tell them the question stays open, and that they can share the raw data later as long as they keep
+     `mydata/` (step 5). If they hesitate over one part of it (some chats, co-authors who don't know yet), say
+     once what they can do (take those items out first; ask their co-authors and answer later), and leave it
+     there.
+
+   A yes can also come later, after a "not yet", even days later and with another agent: handle it the same
+   way, and first tell them what the raw data holds if this conversation has not done so.
+
+   If they already answered in step 1, before you asked: after a yes, tell them what it holds (as above) and ask
+   them to confirm. After a no, don't ask the question again. They refused before hearing why it matters, so
+   remind them once, in one line at the top of your step 4 message (it needs no message of its own, since there
+   is nothing to answer): *"You chose not to share the raw data, and that stands. It is what helps future
+   research most, so if you change your mind, tell me."*
+4. **Ask how they want to send it**, and do only that:
    - *you upload it* at the Box link above, if you can attach files in their browser (the page may ask for
      their email);
    - *they upload it themselves:* show them the file (macOS `open -R aiw_work/results.zip`, Windows
@@ -700,5 +753,7 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
 
    Send only what they approved: `aiw_work/results.zip`, and `mydata.zip` only if they chose to share the raw
    data. Then tell them what was sent, how and when, or that nothing was.
-4. `mydata/` and `aiw_work/` stay on their machine. Suggest they keep both for now: if the analysis improves,
-   running it again needs them. They may also delete them.
+5. `mydata/` and `aiw_work/` stay on their machine. Suggest they keep both for now: if the analysis improves,
+   running it again needs them, and `mydata/` is what lets them share the raw data later. For that they open
+   a coding agent in this folder and tell it they now want to share the raw data; it follows step 3, and they
+   send `mydata.zip` the way they choose. They may also delete both folders.

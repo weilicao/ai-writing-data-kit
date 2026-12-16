@@ -1303,7 +1303,7 @@ def cmd_pack(args):
         removed = {}
         print(f"packed {pack(args.bundle, removed)}")
         print("about.json goes without the contributor's email address"
-              + (", and the Overleaf files without the email addresses their user entries still held ("
+              + (", and these files without the email addresses their entries still held ("
                  + ", ".join(f"{f}: {k}" for f, k in sorted(removed.items())) + ")" if removed else "")
               + "; every other file goes as it is. Send it only after the user confirms, the way they choose "
               "(INSTRUCTIONS.md section 12).")
@@ -1329,15 +1329,17 @@ def overleaf_emails(path):
     return (k, json.dumps(o, ensure_ascii=False).encode("utf-8")) if k else None
 
 
-def without_emails(o):
+def without_emails(o, every=False):
     """Remove, in place, the `email` of every user entry in an Overleaf export: a dict that has `email` next to an
-    id or a name (the users list, update and segment meta, threads, github_sync). Returns how many were removed.
-    The paper's own text is in strings and is never touched."""
+    id or a name (the users list, update and segment meta, threads, github_sync). With `every`, the `email` of any
+    dict (about.json, where a copied entry may have neither). Returns how many were removed. The paper's own text
+    is in strings and is never touched."""
     n, stack = 0, [o]
     while stack:
         x = stack.pop()
         if isinstance(x, dict):
-            if isinstance(x.get("email"), str) and any(k in x for k in ("id", "_id", "first_name", "last_name")):
+            if isinstance(x.get("email"), str) and (every or any(k in x for k in
+                                                                 ("id", "_id", "first_name", "last_name"))):
                 del x["email"]
                 n += 1
             stack.extend(x.values())
@@ -1348,9 +1350,9 @@ def without_emails(o):
 
 def pack(bundle, removed=None):
     """Zip the bundle next to itself (<bundle>.zip), files in a fixed order with a fixed date. about.json goes
-    without the contributor's email address (it is never shared), and the Overleaf files without the email
-    addresses of their user entries (counted per file in `removed`); every other file goes as it is. The folder
-    itself is not changed."""
+    without the contributor's email address (it is never shared) and without any other `email` entry (a copied
+    github_sync owner, for example), and the Overleaf files without the email addresses of their user entries
+    (both counted per file in `removed`); every other file goes as it is. The folder itself is not changed."""
     root = os.path.abspath(bundle)
     dest = root.rstrip(os.sep) + ".zip"
     n = 0
@@ -1367,6 +1369,9 @@ def pack(bundle, removed=None):
                     about = load(p)
                     if isinstance(about.get("contributor"), dict):
                         about["contributor"].pop("email", None)
+                    k = without_emails(about, every=True)
+                    if k:
+                        removed[rel] = k
                     z.writestr(zi, json.dumps(about, indent=1, ensure_ascii=False))
                 elif re.fullmatch(r"overleaf_[^/\\]*\.json", rel) and (k := overleaf_emails(p)):
                     removed[rel] = k[0]

@@ -31,7 +31,7 @@ What happens next:
 
 1. **Your agent asks you four things, once:** the Overleaf link(s); what it may use (everything about this paper,
    only the sources you choose, or only the Overleaf history); whether you also used a coding agent on a server;
-   and your consent, in four short questions.
+   and your consent, in three short questions.
 2. **It collects the data and analyses it on your computer.** You can do something else meanwhile. Depending on
    its settings, your agent's app may ask your permission before it runs the kit's scripts or reads a page in
    your browser.
@@ -40,9 +40,12 @@ What happens next:
    example to leave out a source. **If a label looks wrong to you, ask your agent why that sentence has it:** it
    shows you the sentence's first draft and the AI text behind the label. If you still disagree, say so, and your
    view is recorded with the results.
-4. **Nothing is sent until you approve it.** You choose which result files to send, and how: your agent uploads
-   them to my Duke Box folder (only the study team can see it), you upload them yourself, or you send them to me
-   another way.
+4. **You choose which result files to send.**
+5. **It asks you one more question, by itself: would you also share the raw data for future research?** That is
+   the chats, the sessions and the Overleaf history themselves. It is what helps future research most, so please
+   think about it. It is optional: you can say yes, no, or not yet.
+6. **Nothing is sent until you approve it**, and you choose how: your agent uploads it to my Duke Box folder (only
+   the study team can see it), you upload it yourself, or you send it to me another way.
 
 ## Your data stays on your computer
 
@@ -64,11 +67,15 @@ What happens next:
   (no email, no file paths, no list of what was left out). A leak check stops the upload if any 8-word run from a
   chat, a session or the history (other than the paper's final text) is in the analysis results; any overlap in
   `about.json`'s notes, which your agent writes, is shown to you to review.
-- **Optional: the raw data, for future research.** If you agree, you also send the folder your agent collected
-  (`mydata.zip`): the Overleaf history with your co-authors' edits and comments, and your chats and coding-agent
-  sessions about the paper, as they are (email addresses in the Overleaf files are left out). It lets future
-  research ask what the labels alone can't answer. It is a separate question, and you can decide at the end,
-  after you have seen what the folder holds.
+- **The raw data, for future research: a separate question, and the one that matters most.** At the end your
+  agent asks you, by itself, whether you would also send the folder it collected (`mydata.zip`): the Overleaf
+  history with your co-authors' edits and comments, and your chats and coding-agent sessions about the paper, as
+  they are (the email addresses of your and your co-authors' Overleaf accounts are left out). The labels are only
+  a summary: how people prompt, what they change in what the AI wrote, and how a paper grows can only be studied
+  from the raw data. With it, I can also analyse your paper again when the method improves, without asking you
+  to run anything.
+  **It is optional, and a no changes nothing else.** You answer after you have seen what the folder holds, you can
+  take items out first, and you can say "not yet" and share it later, as long as you keep the folder.
 - **What happens to what you send:** the study team keeps it. It is not released publicly, and is shared with
   other researchers only on request.
 - **See exactly what will be sent:** the folder `aiw_work/results/` is what would be sent, unzipped. Open

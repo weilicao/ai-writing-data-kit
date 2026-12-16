@@ -615,11 +615,12 @@ def review_text(S, out, z, facts):
     raw = consent.get(RAW_CONSENT)  # its own question: it does not depend on whether the results are shared
     if not facts["leaks"]:
         L.append("Raw data (the collected folder mydata/): "
-                 + ("the user agreed to share it. To pack it (INSTRUCTIONS.md section 12, step 2): "
+                 + ("the user agreed to share it. To pack it (INSTRUCTIONS.md section 12, step 3): "
                     "python3 -I pipeline/bundle.py pack mydata" if raw is True
                     else "not shared, the user's choice; it stays on this computer." if raw is False
-                    else "not decided yet. Ask the user (INSTRUCTIONS.md section 12, step 2), record the answer in "
-                         "about.json, then run: python3 -I pipeline/analyze.py mydata --results-only"))
+                    else "not decided yet. It is a question of its own: ask it by itself, when the result files are "
+                         "settled (INSTRUCTIONS.md section 12, step 3). After a yes or a no, record it in "
+                         "about.json and run: python3 -I pipeline/analyze.py mydata --results-only"))
     open(os.path.join(S.data, "REVIEW.txt"), "w", encoding="utf-8").write("\n".join(L) + "\n")
     return L
 
