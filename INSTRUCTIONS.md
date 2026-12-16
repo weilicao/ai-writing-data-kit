@@ -366,8 +366,9 @@ under `~/.claude/projects/`) and copy only those, unchanged:
   these instructions and the user's answers, not how the paper was written.
 - **Other machines:** see section 6a.
 - **Deleted sessions:** Claude Code deletes session files about 30 days after their last activity by default
-  (setting `cleanupPeriodDays`). If the window ended more than 30 days ago and few or no Claude Code sessions are
-  left, record that in `gaps`.
+  (setting `cleanupPeriodDays`), except those of sessions started or last continued in the Claude desktop app,
+  which it keeps (from v2.1.248; earlier versions deleted them too). If the window ended more than 30 days ago
+  and few or no Claude Code sessions are left, record that in `gaps`.
 - In `about.json` → `agent_sessions`, record per tool and machine: folders searched, files from the window, files
   kept.
 

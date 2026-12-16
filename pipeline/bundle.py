@@ -703,7 +703,8 @@ def explore_agents(bundle, home=None, label="this-computer", extra=()):
     if old and any(k.startswith("claude-code") and not v.get("kept") for k, v in sessions.items()) \
             or old and not any(k.startswith("claude-code") for k in sessions):
         about["agent_sessions_note"] = ("The writing period ended more than 30 days ago. Claude Code deletes session "
-                                        "logs about 30 days after their last activity by default (cleanupPeriodDays), "
+                                        "logs about 30 days after their last activity by default (cleanupPeriodDays; "
+                                        "it keeps those of sessions run in the Claude desktop app), "
                                         "so missing Claude Code sessions do not mean it was not used.")
         print("  note: " + about["agent_sessions_note"])
     write_about(bundle, about)

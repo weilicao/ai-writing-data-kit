@@ -123,8 +123,9 @@ collected data is sent: only the analysis result is.
   agent tells you how to compile the PDF on Overleaf.
 - **Free Overleaf plan?** It shows only the last 24 hours of history, and the project owner's plan is what counts.
   Your agent will notice; let me know if it happens.
-- **Deleted chats, or old Claude Code sessions?** Claude Code deletes sessions after about 30 days by default.
-  Whatever is gone is noted as a gap, which is still useful to know.
+- **Deleted chats, or old Claude Code sessions?** By default, Claude Code deletes sessions started in the terminal
+  after about 30 days and keeps those started in the Claude desktop app. Whatever is gone is noted as a gap, which
+  is still useful to know.
 - **Something failed?** `mydata/CHECK_REPORT.txt` contains only counts and names, so you can send it to me safely.
 - **Can I keep the data?** Yes: `mydata/` and `aiw_work/` stay with you. Keep them if you're happy to answer
   follow-up questions, or delete them.
