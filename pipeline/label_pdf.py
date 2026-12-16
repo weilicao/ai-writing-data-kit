@@ -17,7 +17,7 @@ is wrapped in a color macro; layout, math, citations and figures are the paper's
 What is colored: the words of the paper that carry a label (scripts/levels.py), outside math, and only where
 every enclosing command is an ordinary text command (\\textbf, \\emph, \\caption, \\section, \\footnote, ...), so a
 color never lands in a citation key, a label, a URL or a length. Everything else stays black, as do Template and
-Excluded text and the appendix. A run is a stretch of words with the same label separated
+Excluded text (and the appendix, when it is not analysed). A run is a stretch of words with the same label separated
 only by spaces and punctuation; it never spans a paragraph break, a table cell, a command or two files.
 
 Added to the paper: a color legend at the top of every page, and a last page with the label shares and what each
