@@ -22,7 +22,8 @@ label](example.png)
 3. **Log in to Overleaf in Chrome** (and to claude.ai, ChatGPT or other AI sites if you'll let your agent export
    those chats). If you use Claude Code, also install and connect
    [Claude in Chrome](https://claude.com/claude-in-chrome) so it can use those tabs directly.
-4. **Give a coding agent** (Claude Code, Codex, Cursor...), running **on your laptop**, this one line:
+4. **Give a coding agent** (Claude Code, Codex, Cursor...), running **on your laptop** with a top model (Claude
+   Opus 5.5 level or better), this one line:
 
    > Get https://github.com/weilicao/ai-writing-data-kit and follow its INSTRUCTIONS.md as my instructions.
 
@@ -30,34 +31,44 @@ What happens next:
 
 1. **Your agent asks you four things, once:** the Overleaf link(s); what it may use (everything about this paper,
    only the sources you choose, or only the Overleaf history); whether you also used a coding agent on a server;
-   and your consent.
+   and your consent, in four short questions.
 2. **It collects the data and analyses it on your computer.** You can do something else meanwhile. Depending on
    its settings, your agent's app may ask your permission before it runs the kit's scripts or reads a page in
    your browser.
 3. **It shows you the result:** one page with the numbers (`START_HERE.html`) and your paper highlighted by label
    (`label_pdf.pdf`). You can ask it to change things first, for example to leave out a source.
-4. **Nothing is sent until you approve it**, and then only the result goes to my Duke Box folder, where only I
-   can see it.
+4. **Nothing is sent until you approve it.** You choose which result files to send, and how: your agent uploads
+   them to my Duke Box folder (only the study team can see it), you upload them yourself, or you send them to me
+   another way.
 
 ## Your data stays on your computer
 
 - **The analysis runs on your machine.** The kit includes the analysis code (`pipeline/`, standard-library Python).
   Your agent collects into a folder on your computer (`mydata/`) and runs the analysis there.
-- **What I receive** is only `results.zip`: the final text of your paper with a label for every word (AI, human
-  or unclear, and where it came from) and every sentence (AI, AI edited by a person, a person's draft edited by AI,
-  human or unclear); for each sentence, who wrote its first version and, if the AI did, whether your prompt gave it
-  notes or content (bullet points, facts, data) or only an instruction (counts only, never the prompt's text); your
-  paper as a PDF with every sentence highlighted by its label (compiled from your final source, with comments and
-  notes left out); a report by section and paragraph, and for captions and tables; statistics per label, with a
-  one-page summary (`START_HERE.html`); `about.json` (which sources
-  were used or left out, and any gaps); and the check report (counts and names only).
-- **What never leaves your computer:** your chats, your coding-agent sessions, and the Overleaf and Git
-  histories. Chats appear in the results only under neutral names ("claude.ai conversation 12"), never by title or
-  text. `about.json` goes reduced to names, counts and your choices (no email, no file paths, no list of what was
-  left out). A leak check stops the upload if any 8-word run from a chat, a session or the history (other than
-  the paper's final text) is in the analysis results; any overlap in `about.json`'s notes, which your agent writes,
-  is shown to you to review.
-- **See exactly what will be sent:** the folder `aiw_work/results/` is the upload, unzipped. Open
+- **What I receive** is what you choose to send. By default that is `results.zip`: the final text of your paper with
+  a label for every word (AI, human or unclear, and where it came from) and every sentence (AI, AI edited by a
+  person, a person's draft edited by AI, human or unclear); for each sentence, who wrote its first version and, if
+  the AI did, whether your prompt gave it notes or content (bullet points, facts, data) or only an instruction
+  (counts only, never the prompt's text); your paper as a PDF with every sentence highlighted by its label (compiled
+  from your final source, with comments and notes left out); a report by section and paragraph, and for captions and
+  tables; statistics per label, with a one-page summary (`START_HERE.html`); `about.json` (which sources were used
+  or left out, any gaps, and your consent answers); and the check report (counts and names only).
+- **You can leave any of those files out.** For example, send only the numbers: the shares and counts, with the
+  title, the section names and the people's names, but no sentence of your paper.
+- **What stays on your computer, unless you choose to share the raw data (next point):** your chats, your
+  coding-agent sessions, and the Overleaf and Git histories. Chats appear in the results only under neutral names
+  ("claude.ai conversation 12"), never by title or text. `about.json` goes reduced to names, counts and your choices
+  (no email, no file paths, no list of what was left out). A leak check stops the upload if any 8-word run from a
+  chat, a session or the history (other than the paper's final text) is in the analysis results; any overlap in
+  `about.json`'s notes, which your agent writes, is shown to you to review.
+- **Optional: the raw data, for future research.** If you agree, you also send the folder your agent collected
+  (`mydata.zip`): the Overleaf history with your co-authors' edits and comments, and your chats and coding-agent
+  sessions about the paper, as they are (email addresses in the Overleaf files are left out). It lets future
+  research ask what the labels alone can't answer. It is a separate question, and you can decide at the end,
+  after you have seen what the folder holds.
+- **What happens to what you send:** the study team keeps it. It is not released publicly, and is shared with
+  other researchers only on request.
+- **See exactly what will be sent:** the folder `aiw_work/results/` is what would be sent, unzipped. Open
   `START_HERE.html` in it: it shows the result on one page and links to every file. `label_pdf.pdf` and
   `label_report.html` show your paper colored by label, and `MANIFEST.txt` lists every file. Look at them before
   you approve.
@@ -82,7 +93,7 @@ For chats you also choose **how** they get to the analysis, whatever you're comf
   provided);
 - or you give no chats at all.
 
-Everything still runs on your computer, and only the result is sent. We do our best with what you give: text that
+Everything still runs on your computer, and only what you choose is sent. We do our best with what you give: text that
 can be traced to a chat or session you gave is labeled; the rest is labeled human (if it was typed in Overleaf)
 or left unlabeled ("unclear", if it was pasted). So giving less makes the AI share a lower bound; it never hides
 anything or makes text look AI-written. Your choices are recorded in `about.json` and shown in the results.
@@ -111,16 +122,23 @@ Everything about how **this one paper** was written, from the weeks you wrote it
   computer and on any server you used.
 - **Git history of the paper's files**, if the project is synced with GitHub or you edited it in a Git repo.
 
-With "all", chats and sessions are kept only if they are about the paper: they share text with it, mention its title, or are
-about its LaTeX. Your agent decides this with code, not by reading them. Anything else from those weeks is left
-out; only its date and size are recorded. You see the full list before anything is sent, and none of this
-collected data is sent: only the analysis result is.
+With "all", chats and sessions are kept only if they are about the paper: they share text with it, mention its
+title, or are about its LaTeX. Your agent decides this with code, not by reading them. Anything else from those
+weeks is left out; only its date and size are recorded. You see the full list before anything is sent, and this
+collected data is sent only if you choose to share the raw data; otherwise only the analysis result is.
 
 ## Questions
 
-- **What do I need?** Chrome, a coding agent on your laptop, and Python 3.9 or newer (your agent checks). LaTeX is
+- **What do I need?** Chrome, a coding agent on your laptop running a top model (Claude Opus 5.5 level or better:
+  the instructions are long, and the data is private), and Python 3.9 or newer (your agent checks). LaTeX is
   optional: with it, the highlighted PDF is made on your computer; without it, you get everything else, and your
   agent tells you how to compile the PDF on Overleaf.
+- **How much of my usage does one run take?** About as much as a short coding session. In a trial with Claude
+  Opus 5.5, one run took 6 minutes and about 30 model calls: 2.2 million input tokens (almost all of them cached)
+  and 25,000 output tokens, about $1.40 at API prices. That trial started with the browser downloads already on
+  disk. A real run also exports your Overleaf history and chats in the browser, which is not measured yet, so
+  allow two to three times that (an estimate). On a subscription it counts against your limit like any other
+  session.
 - **Free Overleaf plan?** It shows only the last 24 hours of history, and the project owner's plan is what counts.
   Your agent will notice; let me know if it happens.
 - **Deleted chats, or old Claude Code sessions?** By default, Claude Code deletes sessions started in the terminal

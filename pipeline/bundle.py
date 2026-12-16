@@ -1,8 +1,9 @@
 """Assemble and check a data bundle for the paper AI-authorship study.
 
-In the published kit (pipeline/bundle.py) only `check` is part of the procedure; `pack` and `auto` refuse to run
-there, because the bundle (mydata/) never leaves the contributor's machine. The study team uses the other
-commands as reference tools.
+In the published kit (pipeline/bundle.py) two commands are part of the procedure: `check`, and `pack`, which zips
+the bundle (mydata/) only when the contributor chose to share the raw data (about.json, consent.
+share_raw_data_for_future_research); `auto` refuses to run there. The study team uses the other commands as
+reference tools.
 
 Python >= 3.9, standard library only. Everything runs on your own machine; nothing is uploaded.
 
@@ -963,9 +964,11 @@ def who(meta, origin=None):
     return (origin or {}).get("kind", "unknown")
 
 
-CONSENT_KEYS = ("use_data_locally_and_share_results",  # INSTRUCTIONS.md, instructions-2 (local analysis)
+CONSENT_KEYS = ("analyse_on_this_computer",  # INSTRUCTIONS.md, instructions-5 (consent in separate questions)
+                "use_data_locally_and_share_results",  # instructions-2 to 4 (local analysis)
                 "share_chats_sessions_and_histories_including_coauthors",  # instructions-1
                 "share_chats_and_overleaf_history_including_coauthors")  # this script's own bundles
+RAW_CONSENT = "share_raw_data_for_future_research"  # instructions-5: the bundle itself is sent only with this
 
 
 def consented(about):
@@ -1141,8 +1144,7 @@ def run_check(bundle):
     if not (about.get("paper") or {}).get("title"):
         problems.append("about.json: paper.title is empty")
     if not consented(about):
-        problems.append("about.json: consent.use_data_locally_and_share_results is not true; stop until the "
-                        "user agrees")
+        problems.append("about.json: consent.analyse_on_this_computer is not true; stop until the user agrees")
     if not about.get("people"):
         notes.append("about.json: people is empty (INSTRUCTIONS.md section 8)")
 
@@ -1259,8 +1261,8 @@ def run_check(bundle):
              "PROBLEMS (fix these before the analysis):"] + [f"  - {p}" for p in problems or ["none"]]
     lines += ["", "NOTES:"] + [f"  - {n}" for n in notes or ["none"]]
     lines += ["", "CONTENTS:"] + [f"  {s}" for s in summary]
-    lines += ["", "RESULT: " + ("CHECK PASSED (now run the analysis; mydata/ itself is never sent)" if not problems
-                                else f"NOT READY ({len(problems)} problems)")]
+    lines += ["", "RESULT: " + ("CHECK PASSED (now run the analysis; mydata/ itself is sent only if the user chose "
+                                "to share the raw data)" if not problems else f"NOT READY ({len(problems)} problems)")]
     report = "\n".join(lines) + "\n"
     with open(os.path.join(bundle, "CHECK_REPORT.txt"), "w", encoding="utf-8") as f:
         f.write(report)
@@ -1274,24 +1276,107 @@ def cmd_check(args):
 
 
 def cmd_pack(args):
-    if os.path.basename(HERE) == "pipeline":  # the published kit: the bundle itself is never packed or sent
-        sys.exit("In the kit only `check` is used; mydata/ stays on this machine. Run pipeline/analyze.py instead.")
+    kit = os.path.basename(HERE) == "pipeline"
+    if kit:  # the published kit: the collected data is packed only if the contributor chose to share it
+        if not os.path.exists(about_path(args.bundle)):
+            sys.exit(f"{args.bundle} has no about.json")
+        if (load(about_path(args.bundle)).get("consent") or {}).get(RAW_CONSENT) is not True:
+            sys.exit(f"Not packed: about.json, consent.{RAW_CONSENT} is not true. The collected data is sent only if "
+                     "the user chose to share the raw data (INSTRUCTIONS.md section 12); otherwise it stays on this "
+                     "computer.")
     report, problems = run_check(args.bundle)
+    if kit:  # counts and names only, and short: the full report is in CHECK_REPORT.txt
+        if problems:
+            sys.exit("\n".join(f"  - {p}" for p in problems) + "\nNot packed: fix the problems above "
+                     "(INSTRUCTIONS.md section 10), then pack again.")
+        root = os.path.abspath(args.bundle)
+
+        def kind(rel):
+            top = rel.split(os.sep)[0]
+            return (top + "/" if os.sep in rel else "Overleaf history files" if top.startswith("overleaf_")
+                    else "paper source zips" if top.startswith("paper_source_")
+                    else "chat files" if top.startswith(("claude_ai_", "chatgpt")) else "Git history files"
+                    if top.startswith("git_") else "other files (about.json, the check report)")
+        held = Counter(kind(os.path.relpath(os.path.join(r, f), root)) for r, _, fs in os.walk(root) for f in fs)
+        print("The raw data, as it would be sent (file counts only): "
+              + ", ".join(f"{k} {n}" for k, n in sorted(held.items())))
+        removed = {}
+        print(f"packed {pack(args.bundle, removed)}")
+        print("about.json goes without the contributor's email address"
+              + (", and the Overleaf files without the email addresses their user entries still held ("
+                 + ", ".join(f"{f}: {k}" for f, k in sorted(removed.items())) + ")" if removed else "")
+              + "; every other file goes as it is. Send it only after the user confirms, the way they choose "
+              "(INSTRUCTIONS.md section 12).")
+        return
     print(report)
     if problems and not args.force:
         sys.exit("Not packed: fix the problems above (or pass --force after talking to the study contact).")
     print(f"packed {pack(args.bundle)}")
 
 
-def pack(bundle):
+def overleaf_emails(path):
+    """(how many email addresses its user entries held, the file's JSON without them as bytes), or None when it
+    holds none or is not JSON (then the file goes as it is)."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    if b'"email"' not in raw:
+        return None
+    try:
+        o = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return None
+    k = without_emails(o)
+    return (k, json.dumps(o, ensure_ascii=False).encode("utf-8")) if k else None
+
+
+def without_emails(o):
+    """Remove, in place, the `email` of every user entry in an Overleaf export: a dict that has `email` next to an
+    id or a name (the users list, update and segment meta, threads, github_sync). Returns how many were removed.
+    The paper's own text is in strings and is never touched."""
+    n, stack = 0, [o]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            if isinstance(x.get("email"), str) and any(k in x for k in ("id", "_id", "first_name", "last_name")):
+                del x["email"]
+                n += 1
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+    return n
+
+
+def pack(bundle, removed=None):
+    """Zip the bundle next to itself (<bundle>.zip), files in a fixed order with a fixed date. about.json goes
+    without the contributor's email address (it is never shared), and the Overleaf files without the email
+    addresses of their user entries (counted per file in `removed`); every other file goes as it is. The folder
+    itself is not changed."""
     root = os.path.abspath(bundle)
     dest = root.rstrip(os.sep) + ".zip"
+    n = 0
+    removed = {} if removed is None else removed
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        for r, _, fs in os.walk(root):
+        for r, dirs, fs in os.walk(root):
+            dirs.sort()
             for f in sorted(fs):
                 p = os.path.join(r, f)
-                z.write(p, os.path.join(os.path.basename(root), os.path.relpath(p, root)))
-    return f"{dest} ({os.path.getsize(dest) / 1e6:.1f} MB)"
+                rel = os.path.relpath(p, root)
+                zi = zipfile.ZipInfo(os.path.join(os.path.basename(root), rel), date_time=(2026, 1, 1, 0, 0, 0))
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                if rel == "about.json":
+                    about = load(p)
+                    if isinstance(about.get("contributor"), dict):
+                        about["contributor"].pop("email", None)
+                    z.writestr(zi, json.dumps(about, indent=1, ensure_ascii=False))
+                elif re.fullmatch(r"overleaf_[^/\\]*\.json", rel) and (k := overleaf_emails(p)):
+                    removed[rel] = k[0]
+                    with z.open(zi, "w", force_zip64=True) as dst:
+                        dst.write(k[1])
+                else:
+                    with open(p, "rb") as src, z.open(zi, "w", force_zip64=True) as dst:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+                n += 1
+    return f"{dest} ({os.path.getsize(dest) / 1e6:.1f} MB, {n} files)"
 
 
 def main():

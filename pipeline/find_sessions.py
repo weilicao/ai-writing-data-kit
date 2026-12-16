@@ -134,13 +134,18 @@ def main():
     hosts = {}
     for h in ssh_hosts():
         hosts.setdefault(h, []).append("~/.ssh/config")
+    unnamed = 0  # desktop-app folders named after a session id (ssh-<uuid>), not after the host
     for d in desktop_app_hosts():
-        hosts.setdefault(d["host"], []).append("Claude desktop app " + os.path.basename(d["folder"]))
+        if re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{16,}", d["host"], re.I):
+            unnamed += 1
+        else:
+            hosts.setdefault(d["host"], []).append("Claude desktop app " + os.path.basename(d["folder"]))
     for h in vscode_hosts():
         hosts.setdefault(h, []).append("VS Code / Cursor Remote-SSH")
     res = {"machine": os.uname().nodename if hasattr(os, "uname") else os.environ.get("COMPUTERNAME", ""),
            "setup": [{"name": n, "found": ok, "note": note} for n, ok, note in setup_checks()],
            "local_stores": local_stores(since_ts), "server_traces": server_traces(),
+           "desktop_app_ssh_folders_without_host": unnamed,
            "other_machines": [{"host": h, "hints": v,
                                "fetch_command": FETCH.format(host=h, since=a.since, name=re.sub(r"[^\w.-]", "_", h))}
                               for h, v in sorted(hosts.items())]}
@@ -154,9 +159,13 @@ def main():
     if res["server_traces"]:
         print("signs that this machine is used as a server, from another computer (ignore them if the user's "
               "browser is on this machine):", "; ".join(f"{t['what']} ({t['folder']})" for t in res["server_traces"]))
-    print("other machines:" if res["other_machines"] else "other machines: no hints found")
+    print("other machines:" if res["other_machines"] or unnamed else "other machines: no hints found")
     for m in res["other_machines"]:
         print(f"  {m['host']}  ({', '.join(m['hints'])})\n    {m['fetch_command']}")
+    if unnamed:
+        print(f"  The Claude desktop app ran Claude Code over SSH here ({unnamed} folders named ssh-<session id>). The "
+              "names don't give the server: ask the user which one it was. Session files inside these folders are "
+              "on this computer and are counted above.")
     if a.json:
         json.dump(res, open(a.json, "w"), indent=1)
 

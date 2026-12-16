@@ -12,7 +12,11 @@ Only these files go in (an allowlist; nothing else from <data> is copied):
   START_HERE.html, SUMMARY.md, MANIFEST.txt   written here: the page to open first (headline shares, links to the
                                            PDF and the report, what was given, what the folder holds), the same
                                            numbers as tables, and every file with its size and SHA-256
-Next to results/ (local, not shared): REVIEW.txt, the few lines the collecting agent relays to the contributor.
+Next to results/ (local, not shared): REVIEW.txt, the few lines the collecting agent relays to the contributor,
+and not_sent/, the result files the contributor chose not to send (settings.json "leave_out_files": file names, or
+"text" for every file that holds sentences of the paper; about.json and MANIFEST.txt always go), so results/ holds
+exactly what results.zip holds. results.zip is not written when the leak check fails, or when the contributor
+said no to sharing the results (about.json, consent.share_results).
 Chats, sessions and the Overleaf history never go in. Run the analysis with "redact": true (the kit does) so
 conversation titles are replaced by neutral names and first drafts from chats are not quoted.
 
@@ -69,8 +73,21 @@ FILE_NOTES = [  # every file of results/, most useful first, in plain words (the
     ("CHECK_REPORT.txt", "the check of the collected files (counts and names only)"),
     ("MANIFEST.txt", "every file here with its size and SHA-256"),
 ]
-NOT_HERE = ("the chats, the coding-agent sessions, the Overleaf edit history and the Git history. They stay on the "
-            "contributor's computer")
+REQUIRED = ("about.json", "MANIFEST.txt")  # always sent: the consent and the choices, and the list of what is sent
+# the files that hold sentences or phrases of the paper; the others hold numbers, names, the title and section names
+TEXT_FILES = ("label_pdf.pdf", "label_pdf_words.pdf", "label_report.html", "level_sentences.csv", "level_words.csv",
+              "level_ngrams.csv", "first_drafts.csv", "suspicious_matches.csv", "relevance_report.md")
+NOT_HERE = "the chats, the coding-agent sessions, the Overleaf edit history and the Git history"
+RAW_CONSENT = "share_raw_data_for_future_research"
+CONSENT_WORDS = [  # about.json consent keys in plain words: instructions-5 (one question each), then earlier kits
+    ("analyse_on_this_computer", "Analyse, on the contributor's computer, what they chose to give"),
+    ("share_results", "Share the results with the study"),
+    ("ok_to_quote_short_excerpts_in_publications", "Quote short excerpts of the paper in publications"),
+    (RAW_CONSENT, "Share the raw data (the collected chats, sessions and histories) for future research"),
+    ("use_data_locally_and_share_results", "Analyse on the contributor's computer and share the results"),
+    ("share_chats_sessions_and_histories_including_coauthors", "Share the chats, sessions and histories with the study"),
+    ("share_chats_and_overleaf_history_including_coauthors", "Share the chats and the Overleaf history with the study"),
+]
 WORD = re.compile(r"[a-z0-9]+")
 N = 8
 CAVEAT = ("Text that came from a chat or session that was not given (a source left out, or a chat not selected) "
@@ -234,6 +251,33 @@ def shared_about(a):
     return keep
 
 
+def consent_rows(consent):
+    """[(what, answer)] for the consent questions that about.json records: yes, no or not decided yet."""
+    return [(what, "yes" if consent[k] is True else "no" if consent[k] is False else "not decided yet")
+            for k, what in CONSENT_WORDS if k in consent]
+
+
+def files_not_to_send(S):
+    """The result files the contributor chose not to send: settings.json "leave_out_files", a list of file names,
+    or "text" for every file that holds sentences or phrases of the paper. about.json and MANIFEST.txt always go."""
+    asked = S.get("leave_out_files") or []
+    known = {f for f, _ in FILE_NOTES}
+    left = set()
+    for x in [asked] if isinstance(asked, str) else asked:
+        if x == "text":
+            left |= set(TEXT_FILES)
+        elif x in REQUIRED:
+            raise SystemExit(f"{x} is always sent: it holds "
+                             + ("the consent and the choices." if x == "about.json" else "the list of the files sent."))
+        elif x in known:
+            left.add(x)
+        else:
+            raise SystemExit(f"No result file is called {x!r}. The files that can be left out: "
+                             + ", ".join(f for f, _ in FILE_NOTES if f not in REQUIRED)
+                             + '; or "text" for every file that holds sentences or phrases of the paper.')
+    return left
+
+
 def found_per_source(S, levels):
     """{source: what the data held for it}, in words: projects, repos, conversations or sessions (and how many of
     them were about the paper), or "nothing collected" for a source that was given but had nothing (or could
@@ -322,14 +366,18 @@ def start_page(S, out, facts):
     def sw(macro):
         return f'<span class="sw c-{macro}"></span>'
 
+    consent, not_sent = facts["consent"], facts["not_sent"]
+    raw = (" The contributor chose to share those too, as raw data for future research; they are sent separately."
+           if consent.get(RAW_CONSENT) is True else " They stay on the contributor's computer.")
     body = [f'<p class="kicker">Results folder</p><h1>How this paper was written</h1>',
             f'<p class="title">{e(S.title)}</p>',
-            '<p class="note">This folder is everything that is shared with the study: it is what '
-            '<code>results.zip</code> holds, and nothing else is sent. It was made on the contributor\'s computer. '
-            f'Not in it: {e(NOT_HERE)}.</p>',
-            '<p class="sub">If this is your paper: look through this page and the highlighted PDF before you approve '
-            "the upload. To change something (for example, to leave out a source), tell your coding agent; it runs "
-            "the analysis again.</p>"]
+            '<p class="note">' + ("This folder is the result that is shared with the study: it is what "
+                                  "<code>results.zip</code> holds." if facts["share"] else
+                                  "The contributor chose not to share the results: this folder stays on their computer.")
+            + f" It was made on the contributor's computer. Not in it: {e(NOT_HERE)}.{raw}</p>",
+            '<p class="sub">If this is your paper: look through this page and the highlighted PDF before you send '
+            "anything. You choose which of these files to send, and how. To leave a file out, or to change something "
+            "else (for example, to leave out a source), tell your coding agent.</p>"]
 
     sent = facts["sentences"]
     if sent:
@@ -367,14 +415,15 @@ def start_page(S, out, facts):
 
     body.append("<h2>See it on the paper</h2><ul class=\"open\">")
     for f, what in (("label_pdf.pdf", "the paper itself, every sentence highlighted by its label"),
-                    ("label_pdf_words.pdf", "the same, word by word")):
-        if os.path.exists(os.path.join(out, f)):
+                    ("label_pdf_words.pdf", "the same, word by word"),
+                    ("label_report.html", "section by section, every sentence with its label; hover a word to see "
+                                          "where it first appeared")):
+        if f in not_sent:
+            body.append(f"<li><span>{f}: not sent (the contributor's choice)</span></li>")
+        elif os.path.exists(os.path.join(out, f)):
             body.append(f'<li><a href="{f}">{f}</a><span>{what}</span></li>')
-    if not os.path.exists(os.path.join(out, "label_pdf.pdf")):
-        body.append(f"<li><span>{e(missing_pdf_note(S, shared=True))}</span></li>")
-    if os.path.exists(os.path.join(out, "label_report.html")):
-        body.append('<li><a href="label_report.html">label_report.html</a><span>section by section, every sentence '
-                    "with its label; hover a word to see where it first appeared</span></li>")
+        elif f == "label_pdf.pdf":
+            body.append(f"<li><span>{e(missing_pdf_note(S, shared=True))}</span></li>")
     body.append("</ul>")
 
     body.append("<h2>What the analysis could see</h2>")
@@ -394,18 +443,29 @@ def start_page(S, out, facts):
                     + "".join(f"<li>{e(str(g))}</li>" for g in facts["gaps"]) + "</ul>")
 
     body.append("<h2>What is in this folder</h2>")
-    present = set(os.listdir(out)) | {"START_HERE.html", "MANIFEST.txt"}
+    present = (set(os.listdir(out)) | {"START_HERE.html", "MANIFEST.txt"}) - set(not_sent)
     notes = dict(FILE_NOTES)
     names = [f for f, _ in FILE_NOTES if f in present] + sorted(present - set(notes))
     rows = []
     for f in names:
         p = os.path.join(out, f)
         size = size_text(os.path.getsize(p)) if os.path.exists(p) and f != "START_HERE.html" else ""
-        rows.append(f'<tr><td><a href="{e(f)}">{e(f)}</a></td><td>{e(notes.get(f, ""))}</td><td class=num>{size}</td></tr>')
-    body.append("<table><tr><th>File</th><th>What it is</th><th class=num>Size</th></tr>" + "".join(rows) + "</table>")
+        rows.append(f'<tr><td><a href="{e(f)}">{e(f)}</a></td><td>{e(notes.get(f, ""))}</td>'
+                    f'<td>{"yes" if f in TEXT_FILES else "no"}</td><td class=num>{size}</td></tr>')
+    body.append("<table><tr><th>File</th><th>What it is</th><th>Text of the paper</th><th class=num>Size</th></tr>"
+                + "".join(rows) + "</table>")
+    body.append('<p class="sub">Text of the paper: the file holds sentences or phrases of it. The other files hold '
+                "numbers, the people's names, the title and the section names."
+                + (" Not sent, by the contributor's choice: " + e(", ".join(not_sent)) + "." if not_sent else "") + "</p>")
     body.append(f'<p class="{"note" if not facts["leaks"] else "warn"}"><b>Leak check:</b> {e(facts["leak_text"])}</p>')
     if facts["review"]:
         body.append(f'<p class="warn"><b>To review before sending:</b> {e(facts["review"])}</p>')
+    if consent_rows(consent):
+        body.append("<h2>What the contributor agreed to</h2>")
+        body.append('<table class="narrow"><tr><th>Question</th><th>Answer</th></tr>'
+                    + "".join(f"<tr><td>{e(q)}</td><td>{e(a)}</td></tr>" for q, a in consent_rows(consent)) + "</table>")
+        body.append('<p class="sub">What is sent is kept by the study team. It is not released publicly, and is shared '
+                    "with other researchers only on request.</p>")
 
     colors = "".join(f"--{m}:#{light[m]};" for m in light)
     dark = "".join(f"--{m}:#{label_pdf.DARK[m]};" for m in light)
@@ -425,7 +485,8 @@ td.lab{{white-space:nowrap}} table.narrow{{width:auto;min-width:420px}} table.na
 .sw{{display:inline-block;width:13px;height:13px;border-radius:3px;vertical-align:-2px;margin-right:7px}}
 {"".join(f".c-{m}{{background:var(--{m})}}" for m in light)} .c-tp{{background:var(--tp)}}
 ul.open{{list-style:none;padding:0;margin:0}} ul.open li{{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}}
-ul.open a{{font-weight:600;margin-right:10px}} ul.open span{{color:var(--muted);font-size:14px}}"""
+ul.open a{{font-weight:600;margin-right:10px}} ul.open span{{color:var(--muted);font-size:14px}}
+@media print{{h2,h3{{break-after:avoid}} tr,ul.open li,.note,.warn,.bar{{break-inside:avoid}} .bar{{break-after:avoid}}}}"""
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><title>How this paper was written</title>'
             f"<style>\n{css}\n</style></head><body>\n" + "\n".join(body) + "\n</body></html>\n")
@@ -459,16 +520,38 @@ def review_text(S, out, z, facts):
         L.append("Gaps recorded in about.json: none.")
     L.append("Leak check: " + facts["leak_text"])
     L.append("To review with the user before sending: " + (facts["review"] or "nothing."))
+    consent, not_sent = facts["consent"], facts["not_sent"]
+
+    def where(f):  # a file the user chose not to send is kept next to results/
+        return os.path.join(S.data, "not_sent", f) if f in not_sent else os.path.join(out, f)
+
     L += ["", "For the user to open:",
-          f"  {os.path.join(out, 'START_HERE.html')}   the result on one page, with links to every file that would be sent"]
-    if os.path.exists(os.path.join(out, "label_pdf.pdf")):
-        L.append(f"  {os.path.join(out, 'label_pdf.pdf')}   their paper with every sentence highlighted by its label")
+          f"  {where('START_HERE.html')}   the result on one page, with links to every file that would be sent"]
+    if os.path.exists(where("label_pdf.pdf")):
+        L.append(f"  {where('label_pdf.pdf')}   their paper with every sentence highlighted by its label")
     else:
         L.append("  " + missing_pdf_note(S))
     if facts["leaks"]:
-        L += ["", "The leak check FAILED, so results.zip was not written. Do not upload anything; tell the user."]
+        L += ["", "The leak check FAILED, so results.zip was not written. Do not send anything; tell the user."]
+    elif not facts["share"]:
+        L += ["", "The user did not agree to share the results (about.json, consent.share_results), so results.zip "
+                  "was not written and nothing is to be sent. The results are theirs to keep."]
     else:
-        L += ["", f"Upload only after the user approves, and only this file: {z} ({size_text(os.path.getsize(z))})"]
+        n = len(os.listdir(out))
+        L += ["", "What can be sent, after the user approves it and the way they choose (INSTRUCTIONS.md section 12):",
+              f"  {z} ({size_text(os.path.getsize(z))}, {n} files)"]
+        if not_sent:
+            L.append(f"  Not in it, by the user's choice (kept in {os.path.join(S.data, 'not_sent')}): " + ", ".join(not_sent))
+        L.append("  To leave files out: python3 -I pipeline/analyze.py mydata --leave-out FILE... (or --leave-out text "
+                 "for every file that holds sentences of the paper; --leave-out alone sends all again).")
+    raw = consent.get(RAW_CONSENT)  # its own question: it does not depend on whether the results are shared
+    if not facts["leaks"]:
+        L.append("Raw data (the collected folder mydata/): "
+                 + ("the user agreed to share it. To pack it (INSTRUCTIONS.md section 12, step 2): "
+                    "python3 -I pipeline/bundle.py pack mydata" if raw is True
+                    else "not shared, the user's choice; it stays on this computer." if raw is False
+                    else "not decided yet. Ask the user (INSTRUCTIONS.md section 12, step 2), record the answer in "
+                         "about.json, then run: python3 -I pipeline/analyze.py mydata --results-only"))
     open(os.path.join(S.data, "REVIEW.txt"), "w", encoding="utf-8").write("\n".join(L) + "\n")
     return L
 
@@ -477,9 +560,11 @@ def main():
     S = settings.parse_args()
     if S.mode == "root":
         raise SystemExit("make_results.py is for a bundle (--data <folder>), not the repo root")
-    out = os.path.join(S.data, "results")
-    if os.path.isdir(out):
-        shutil.rmtree(out)
+    not_sent = files_not_to_send(S)  # stops here on a name that is no result file
+    out, kept_here = os.path.join(S.data, "results"), os.path.join(S.data, "not_sent")
+    for d in (out, kept_here):
+        if os.path.isdir(d):
+            shutil.rmtree(d)
     os.makedirs(out)
     for f in FILES:
         src = os.path.join(S.analysis, f)
@@ -499,6 +584,12 @@ def main():
     notes = os.path.join(S.parsed, "parse_notes.txt")
     if os.path.exists(notes):
         about["analysis"]["parse_notes"] = no_local_paths(open(notes).read().splitlines(), S)
+    consent = about.get("consent") if isinstance(about.get("consent"), dict) else {}
+    share = consent.get("share_results") is not False  # earlier kits asked one question for analysing and sharing
+    not_sent = sorted(f for f in not_sent if f == "START_HERE.html" or os.path.exists(os.path.join(S.analysis, f))
+                      or f in ("SUMMARY.md", "CHECK_REPORT.txt"))
+    if not_sent:
+        about["analysis"]["files_not_sent"] = not_sent
     json.dump(about, open(os.path.join(out, "about.json"), "w"), indent=1, ensure_ascii=False)
     for name in ("CHECK_REPORT.txt",):
         for src in (os.path.join(S.data, name), os.path.join(S.inp, name)):
@@ -575,12 +666,20 @@ def main():
     review = " ".join(review)
     if review:
         lines += ["", "To review before sending: " + review]
+    if not_sent:
+        lines += ["", "Not sent, by the contributor's choice: " + ", ".join(not_sent) + "."]
     open(os.path.join(out, "SUMMARY.md"), "w").write("\n".join(lines) + "\n")
 
     facts = {"sentences": sentence_rows(out), "words": word_rows(out), "prompt": prompt, "levels": levels, "how": how,
              "found": found, "left_out": left_out, "caveat": bool(left or picked), "gaps": about.get("gaps") or [],
-             "leaks": leaks, "leak_text": leak_text, "review": review}
+             "leaks": leaks, "leak_text": leak_text, "review": review, "consent": consent, "share": share,
+             "not_sent": not_sent}
     start_page(S, out, facts)
+    if not_sent:  # results/ holds exactly what is sent; the files left out stay next to it, for the contributor
+        os.makedirs(kept_here)
+        for f in not_sent:
+            if os.path.exists(os.path.join(out, f)):
+                shutil.move(os.path.join(out, f), os.path.join(kept_here, f))
 
     man = []
     for f in sorted(os.listdir(out)):
@@ -590,7 +689,7 @@ def main():
     z = os.path.join(S.data, "results.zip")
     if os.path.exists(z):
         os.remove(z)
-    if not leaks:  # no upload file at all when the check fails
+    if not leaks and share:  # nothing to send when the check fails, or when the contributor keeps the results
         with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
             for f in sorted(os.listdir(out)):
                 zi = zipfile.ZipInfo(os.path.join("results", f), date_time=(2026, 1, 1, 0, 0, 0))

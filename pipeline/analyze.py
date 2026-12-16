@@ -1,18 +1,29 @@
 """Run the whole analysis on a contributor's own machine and build the folder they share.
 
     python3 -I pipeline/analyze.py mydata [--work aiw_work] [--verbose]
+    python3 -I pipeline/analyze.py mydata --leave-out FILE...    build the results again without these files
+                                                                 ("text": every file with sentences of the paper;
+                                                                 no name: all files again)
+    python3 -I pipeline/analyze.py mydata --results-only         build the results again as they are chosen now
+                                                                 (after a consent answer changed in about.json)
 
-Reads mydata/ (the collected bundle; it never leaves the machine), works in aiw_work/ (default: next to mydata),
-and writes aiw_work/results/ and aiw_work/results.zip: the only things to upload. Runs, in order: the bundle
+Reads mydata/ (the collected bundle; it leaves the machine only if the contributor chooses to share the raw
+data), works in aiw_work/ (default: next to mydata), and writes aiw_work/results/ and aiw_work/results.zip: the
+result the contributor may send. Runs, in order: the bundle
 check, parse, provenance, sentences, word breakdown, levels, first drafts, relevance, the colored PDF of the paper
 (label_pdf.py; skipped without LaTeX), and make_results (with
 conversation titles redacted and a leak check). Standard library only; Python >= 3.9.
+
+--leave-out records the contributor's choice of files in aiw_work/settings.json (it holds for later runs too, until
+another --leave-out changes it). With --leave-out or --results-only, when the analysis is already there and mydata/
+has not changed since, only the last step runs (seconds); otherwise the whole analysis runs.
 
 Prints one line per step and, at the end, the result in a few lines (aiw_work/REVIEW.txt: numbers and names only,
 for the collecting agent to relay). What the steps print goes to aiw_work/analyze.log (--verbose: to the screen
 as well); if a step fails, the end of its output is shown.
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -33,12 +44,34 @@ STEPS = [("parse_raw.py", "Reading the Overleaf history, the chats and the sessi
          ("make_results.py", "Building the results folder and checking it for leaks")]
 
 
+def about_key(mydata):
+    """A fingerprint of about.json without the consent answers: what the analysis depends on. The consent can
+    change at the end (the raw data question) without the analysis having to run again."""
+    try:
+        about = json.load(open(os.path.join(mydata, "about.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if isinstance(about, dict):
+        about.pop("consent", None)
+    return hashlib.sha256(json.dumps(about, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("mydata")
     ap.add_argument("--work")
     ap.add_argument("--verbose", action="store_true", help="also print what each step prints")
+    ap.add_argument("--leave-out", nargs="*", metavar="FILE",
+                    help="result files the contributor chose not to send (`text`: every file that holds sentences "
+                         "of the paper; no name: send all files again)")
+    ap.add_argument("--results-only", action="store_true",
+                    help="build only the results folder again, keeping the files chosen (after a consent answer "
+                         "changed in about.json); runs everything if the data changed")
     a = ap.parse_args()
+    if a.leave_out is not None:  # a wrong file name stops here, before anything is recorded or run
+        sys.path.insert(0, HERE)
+        import make_results
+        make_results.files_not_to_send({"leave_out_files": a.leave_out})
     mydata = os.path.abspath(a.mydata)
     if not os.path.exists(os.path.join(mydata, "about.json")):
         raise SystemExit(f"{mydata}: no about.json")
@@ -59,6 +92,8 @@ def main():
     settings_path = os.path.join(work, "settings.json")
     s = json.load(open(settings_path)) if os.path.exists(settings_path) else {}
     s["redact"] = True  # shared results never hold conversation titles
+    if a.leave_out is not None:
+        s["leave_out_files"] = a.leave_out  # the contributor's choice of files; it holds until it is changed
     json.dump(s, open(settings_path, "w"), indent=1)
     review = os.path.join(work, "REVIEW.txt")
     if os.path.exists(review):
@@ -66,6 +101,28 @@ def main():
 
     py = [sys.executable, "-X", "utf8", "-I"]  # UTF-8 files on every platform (Windows defaults to cp1252)
     log_path = os.path.join(work, "analyze.log")
+    # Only the choice of what to send changed (files, or a consent answer given at the end): when the last run
+    # finished and the data is as it was, the analysis stands and only the results folder is built again.
+    done, analysed = os.path.join(work, "results", "MANIFEST.txt"), os.path.join(work, "analysed.json")
+    key = about_key(mydata)
+    same_about = os.path.exists(analysed) and key and json.load(open(analysed)).get("about") == key
+    quick = a.leave_out is not None or a.results_only
+    if quick and same_about and os.path.exists(done) and os.path.getmtime(done) >= max(
+            (os.path.getmtime(os.path.join(r, f)) for r, _, fs in os.walk(mydata) for f in fs
+             if not (r == mydata and f in ("about.json", "CHECK_REPORT.txt"))), default=0):
+        with open(log_path, "a", encoding="utf-8") as log:
+            print("Building the results folder again, with the files the user chose (the analysis is unchanged) ...",
+                  end=" ", flush=True)
+            r = subprocess.run(py + [os.path.join(HERE, "make_results.py"), "--data", work], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+            log.write(f"== make_results.py, files chosen again (exit {r.returncode})\n{r.stdout}\n")
+        if r.returncode and not os.path.exists(review):
+            print("FAILED")
+            raise SystemExit("\n".join(r.stdout.splitlines()[-6:]))
+        print("ok" if not r.returncode else "the leak check FAILED")
+        print()
+        print(open(review, encoding="utf-8").read())
+        sys.exit(1 if r.returncode else 0)
     log = open(log_path, "w", encoding="utf-8")
     total = len(STEPS) + 1
     print(f"Analysing {mydata} on this computer; nothing is sent. Details: {log_path}")
@@ -128,6 +185,7 @@ def main():
                     else "; the PDF was skipped (the paper did not compile here)")
         print(f"ok ({secs:.0f} s){note}")
     log.close()
+    json.dump({"about": key}, open(analysed, "w"))  # what this analysis was made from (see --leave-out)
     print()
     print(open(review, encoding="utf-8").read() if os.path.exists(review) else "No result was written.")
     if code:
