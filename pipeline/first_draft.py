@@ -30,7 +30,7 @@ from), and the person's typed words in their last PROMPT_TURNS (3) messages befo
 as "yes", are included but not counted; a long agent session would otherwise make every fact "given"): prompt text, minus text that first appeared in an
 AI output (pasted back) and minus paper drafts (attachments, or pastes of >= 8,000 characters or with
 \\documentclass). Against the AI first draft:
-  notes or content   >= 3 shared facts (numbers, or distinctive words in < 5% of final sentences) or >= 10% of its
+  notes or content   >= 3 shared facts (numbers, or distinctive words in < 5% of the main text's final sentences) or >= 10% of its
                      3-grams: bullet points, an outline, facts, data, a table, comments passed on
   instruction only   otherwise (the content came from the paper draft or files the AI saw, or from the AI)
   no prompt found    the AI output is not in the data (e.g. an AI Git commit)
@@ -55,6 +55,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import labels as lb  # noqa: E402
+import levels  # noqa: E402
 import match_provenance as mp  # noqa: E402
 import readers  # noqa: E402
 import retyped as rt  # noqa: E402
@@ -244,6 +245,88 @@ def trace(V, start, level, rewrite=None):
         x = V.rows[best[0]]
 
 
+def earlier_versions(V, words, before):
+    """Ids of the versions older than `before` that are recognizably the same sentence as `words` (T3, each compared
+    with the sentence itself, not step by step), oldest first."""
+    x = {"w": words, "g3": grams3(words), "c": rt.content(words)}
+    cand = set()
+    for g in x["g3"]:
+        cand.update(V.g3.get(g, ()))
+    for c in set(x["c"]):
+        cand.update(V.cw.get(c, ()))
+    return sorted((i for i in cand if V.rows[i]["t"] < before and similar(x, V.rows[i], "T3")),
+                  key=lambda i: (V.rows[i]["t"], i))
+
+
+def kept_words(V, sentences, origin_cache, S):
+    """Words that the 6-gram rule gives to an AI output although the sentence already had them (settings.METHOD
+    "kept_words", approved 2026-12-16).
+
+    The 6-gram rule (match_provenance.py) looks at the six-word sequences around a word in the final text only. When an
+    AI output changes two words of a person's sentence that lie fewer than six words apart, every six-word sequence
+    around the words in between is new with that output, so they go to the AI although the person wrote them and the
+    AI left them alone. Here the six-word sequences that surrounded the word in earlier versions of its sentence
+    count too, and, as in the 6-gram rule, the earliest origin wins:
+      - an earlier version is a sentence of the data (Overleaf history, prompts, AI outputs: build_versions) that is
+        recognizably the same as the final sentence (T3, compared with the final sentence itself) and older than the
+        AI output the word is credited to;
+      - it must hold the word in a run of labels.KEPT_RUN or more words that the final sentence still has, in the
+        same order (difflib matching blocks);
+      - the word's origin in that version is the earliest origin of the version's 6-grams that cover it (an origin
+        later than the version itself is not one: a 6-gram that a deletion made is first "seen" when someone
+        repeats it).
+    The word takes the earliest of these origins if that is not an AI output: it is again the person's who typed it or
+    put it in a prompt, a paste with no source, template or excluded text. If the earliest origin is an AI output
+    too, nothing changes.
+
+    sentences: [(words of the final sentence, {position: time of the AI output that word is credited to})].
+    Returns, per sentence, {position: (time, label, meta, 6-gram, event of the version, the words of that 6-gram
+    that lie in the run the final sentence still has)}. The 6-gram itself is text of the history or of a prompt and
+    can hold words that are not in the paper, so shared results show only the latter (explain_edits.py)."""
+    k, plans, wanted = mp_k(), [], set()
+    for words, ai in sentences:
+        plan = []
+        if ai and len(words) >= MIN_WORDS:
+            for i in earlier_versions(V, words, max(ai.values())):
+                r, at = V.rows[i], {}
+                for a, b, size in difflib.SequenceMatcher(None, r["w"], words, autojunk=False).get_matching_blocks():
+                    if size >= lb.KEPT_RUN:  # position in the final sentence -> (position, run) in the version
+                        at.update((b + d, (a + d, a, a + size)) for d in range(size))
+                at = {p: q for p, q in at.items() if p in ai and r["t"] < ai[p]}
+                if at:
+                    plan.append((i, at))
+                    for q, _, _ in at.values():
+                        wanted.update(tuple(r["w"][a:a + k]) for a in range(max(0, q - k + 1), min(q, len(r["w"]) - k) + 1))
+        plans.append(plan)
+    origin = origin_cache(wanted)
+    out = []
+    for plan in plans:
+        best = {}
+        for i, at in plan:  # oldest version first; on equal times the first origin found stays
+            r = V.rows[i]
+            for p, (q, lo, hi) in sorted(at.items()):
+                for a in range(max(0, q - k + 1), min(q, len(r["w"]) - k) + 1):
+                    gram = tuple(r["w"][a:a + k])
+                    o = origin.get(gram)
+                    if o and o[0] <= r["t"] and (p not in best or o[0] < best[p][0]):
+                        best[p] = (o[0], o[1], o[2], gram, r["event"], tuple(r["w"][max(a, lo):min(a + k, hi)]))
+        out.append({p: o for p, o in best.items()
+                    if lb.word_label({"cat": "ai" if o[1].startswith("ai:") else "human", "label": o[1]}, S)[0] != "AI"})
+    return out
+
+
+def word_origins(r, origin):
+    """For each word of version r, the earliest (time, label, meta) among the 6-grams of r that cover it (origin:
+    6-gram -> its first event), or None when none of them is known."""
+    w, k = r["w"], mp_k()
+    out = []
+    for j in range(len(w)):
+        c = [origin[tuple(w[a:a + k])] for a in range(max(0, j - k + 1), min(j, len(w) - k) + 1)
+             if tuple(w[a:a + k]) in origin]
+        out.append(min(c, key=lambda o: o[0]) if c else None)
+    return out
+
+
 class Prompts:
     """The person's messages before each AI output, in the same conversation (on the output's branch)."""
 
@@ -411,19 +494,19 @@ def main():
                     need |= {tuple(w[j:j + mp_k()]) for j in range(len(w) - mp_k() + 1)}
     origin_p = cache(need)
     finals = [[x for x, _, _ in mp.tokenize(s["text"])] for s in sents]
-    df = Counter(w for f in finals for w in set(f))
-    rare = {w for w, c in df.items() if c < RARE * len(finals)}
+    # distinctive words are counted over the main text's sentences only, so a main-text sentence gets the same
+    # answer whether or not the appendix is analysed; for an appendix sentence, a word the main text never uses is
+    # distinctive too
+    main = [f for f, s in zip(finals, sents) if s["block"] in levels.MAIN]
+    df = Counter(w for f in main for w in set(f))
+    rare = {w for w, c in df.items() if c < RARE * len(main)}
+    rare_appendix = rare | {w for f in finals for w in f if w not in df}
 
     def version_group(i):
         r = V.rows[i]
         if r["kind"] != "overleaf" and not r["label"].startswith("git"):
             return fd_group([r["label"]], S), r["label"]
-        w, k = r["w"], mp_k()
-        labs = []
-        for j in range(len(w)):
-            c = [origin[tuple(w[a:a + k])] for a in range(max(0, j - k + 1), min(j, len(w) - k) + 1)
-                 if tuple(w[a:a + k]) in origin]
-            labs.append(min(c, key=lambda o: o[0])[1] if c else r["label"])
+        labs = [o[1] if o else r["label"] for o in word_origins(r, origin)]
         return fd_group(labs, S), Counter(labs).most_common(1)[0][0]
 
     rows = []
@@ -440,7 +523,8 @@ def main():
             ev = drafter[(s["id"], level)]
             if fg == "AI":
                 draft = first["w"] if first else finals[sents.index(s)]
-                kind, reuse, facts = prompt_input(draft, ev, P, origin_p, rare, S)
+                kind, reuse, facts = prompt_input(draft, ev, P, origin_p,
+                                                  rare if s["block"] in levels.MAIN else rare_appendix, S)
             else:
                 kind, reuse, facts = "", "", ""
             rows.append(OrderedDict(

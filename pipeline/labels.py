@@ -27,7 +27,9 @@ Word level (the base; every other level is built from it):
             Pasted by <person>, no source / Paper copy / Git commit, AI trailer / Git commit by <person> /
             Template / first version / <GitHub sync | Git bridge> (excluded)
   evidence  the source event and flags: as_written / other_reply (AI words), repeated_by_ai (human words an AI
-            output later repeated unchanged), fallback (no 6-gram anywhere: Overleaf's own author)
+            output later repeated unchanged), fallback (no 6-gram anywhere: Overleaf's own author),
+            in_earlier_version (the 6-gram rule gave the word to an AI output, but it already stood, in a run of
+            KEPT_RUN words or more, in an earlier version of its sentence: it keeps the label it had there)
 
 Unit level (sentence, paragraph, section, block), from the unit's word labels; shares leave out Template and
 Excluded words (a unit with only those takes that group):
@@ -49,6 +51,8 @@ MIXED_SHARE = 0.15  # ... Mixed at or above this, below AI_SHARE
 VERBATIM = 0.9     # AI as written, with nothing changed
 LIGHT_EDIT = 0.15  # changed words (added + removed) per unit word, at or below = lightly edited
 POLISHED = 0.5     # the contributor's own earlier words repeated by AI
+KEPT_RUN = 3       # words an AI output kept from an earlier version of the sentence count in runs of this many or
+#                    more (settings.METHOD "kept_words"; explain_edits.py)
 
 
 SENTENCE_LABELS = ["AI", "AI, human-edited", "Human, AI-edited", "Human", "Unclear", "Template", "Excluded"]
@@ -151,6 +155,8 @@ def flags(t, S):
         f.append("repeated_by_ai")
     if t["label"].endswith(":unmatched"):
         f.append("fallback")
+    if t.get("kept_from"):
+        f.append("in_earlier_version")
     return f
 
 

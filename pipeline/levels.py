@@ -3,7 +3,9 @@
 Reads analysis/paper_units.jsonl (explain_edits.py). Writes to analysis/:
   level_ngrams.csv      each 6-gram that decided at least one word: its text and the event it first appeared in
   level_words.csv       every word: group, category, flags, and its source event (message / session event /
-                        Overleaf version / commit / template)
+                        Overleaf version / commit / template); ai_event: the AI output of an AI word, the reply a
+                        retyped word follows, or (flag in_earlier_version) the AI output that kept a word which an
+                        earlier version of the sentence already had
   level_sentences.csv   every sentence: share per group and category, edit counts, AI sources; its label is added
                         by sentence_labels.py (after first_draft.py, since the label needs the first draft)
 Blocks: Body (prose) and Captions and Tables (captions, table cells, figure and algorithm text); with the
@@ -132,7 +134,10 @@ def main():
                 id=f"{sid}.W{len(words) + 1:05d}", block=blk, section=section, paragraph=pid, sentence=sid,
                 start=t["s"], end=t["e"], word=text[t["s"]:t["e"]], group=g, label=cat,
                 flags=";".join(lb.flags(t, S)), source=t["who"],
-                conversation=settings.conv_name(t.get("ai_event") or t["event"], t["conversation"]),
+                # the conversation of the AI output for an AI word (also a retyped one), of the word's own source
+                # for the others (also a word an AI output kept from an earlier version, whose ai_event is that output)
+                conversation=settings.conv_name(t["event"] if t.get("kept_from") else t.get("ai_event") or t["event"],
+                                                t["conversation"]),
                 event=settings.event_name(t["event"]), event_time=iso(t["ts"]), ngram=t["ngram"],
                 ai_event=settings.event_name(t.get("ai_event") or (t["event"] if g == "AI" else ""))))
             if t["ngram"]:

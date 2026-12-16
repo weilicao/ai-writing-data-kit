@@ -75,7 +75,9 @@ def main():
         after = last["removed_after_end"] if last else ()
         _, _, st = lb.classify(toks, levels.removed_in(toks, after), S)
         fd = fds.get(sid, {}).get(lb.DIRECTION_THRESHOLD, {})
-        cands = {t.get("ai_event") or t["event"] for t in toks if lb.word_label(t, S)[0] == "AI"}
+        # the AI outputs that supplied a word of the sentence, or kept a word of an earlier version ("kept_from")
+        cands = {t.get("ai_event") or t["event"] for t in toks
+                 if lb.word_label(t, S)[0] == "AI" or t.get("kept_from")}
         if fd.get("first_draft_group") == "AI":
             cands.add(raw_of.get(fd.get("first_draft_event", ""), ""))
         if fd.get("ai_output"):

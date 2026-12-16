@@ -659,17 +659,22 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
    the sentences that have one label). It prints the rule that gave the label with this sentence's own numbers,
    where and when each run of its words first appeared, and every version of the sentence from its first draft
    to the final text, in numbers, times and neutral names only. It writes the same with the text of every version
-   and of the AI output to `aiw_work/why/<id>.txt`. Tell them what it found in plain words, and open that file
-   for them: it shows the earlier draft and the AI text behind the label, and it stays on their computer. Print
-   the text yourself (`--show`) only if they ask you to read it with them.
+   and of the AI output, and with the titles of the conversations, to `aiw_work/why/<id>.txt`. Tell them what it
+   found in plain words, and open that file for them (or give them its full path): it shows the earlier draft and
+   the AI text behind the label, and it stays on their computer. The file is theirs to read: don't open or search
+   it yourself. When they ask to see the texts, point them to it; print the text in the chat (`--show`) only if
+   they ask for it there, or ask you to read it with them.
 
    A sentence is labeled as a whole: a sentence the person drafted counts as edited by AI once 15% of its words
    are the AI's, and below that it is "Human" or "Unclear". The 15% is a line the study set by hand, the same for
-   every sentence and every paper; most sentences are far from it (no AI words, or mostly AI words), and
-   `why.py` says when a sentence is over it only because of how words are matched. **Don't change a label, the
-   data or `pipeline/` to make a label come out differently.** If they still say a label is wrong, add it to `about.json` →
-   `label_feedback` (section 8) and run `python3 -I pipeline/analyze.py mydata --results-only`: their view goes
-   with the results, next to the label the analysis gave.
+   every sentence and every paper; most sentences are far from it (no AI words, or mostly AI words). A word
+   counts for where it first appeared. So when the AI was given their sentence and changed a word or two, the
+   AI's output holds the whole sentence, but only the changed words are the AI's; the words it left as they were
+   stay theirs (`why.py` marks with `(*)` those that an earlier version of the sentence shows to be theirs).
+   **Don't change a label, the data or `pipeline/` to make a label come out differently.** If
+   they still say a label is wrong, add it to `about.json` → `label_feedback` (section 8) and run
+   `python3 -I pipeline/analyze.py mydata --results-only`: their view goes with the results, next to the label
+   the analysis gave.
 2. **Ask which result files to send** (with a multiple-choice tool if you have one; skip this step if they
    answered no to consent question b). Ask only this here: the raw data is step 3, and how to send is step 4.
    - *all the files* (recommended);
@@ -743,7 +748,8 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
    - *you upload it* at the Box link above, if you can attach files in their browser (the page may ask for
      their email);
    - *they upload it themselves:* show them the file (macOS `open -R aiw_work/results.zip`, Windows
-     `explorer /select,aiw_work\results.zip`, Linux `xdg-open aiw_work`) and give them the Box link;
+     `explorer /select,aiw_work\results.zip`, Linux `xdg-open aiw_work`, or its full path) and give them the
+     Box link;
    - *they send it another way they prefer* (an email to the study contact, a shared folder, in person): show
      them the file and give them the contact's address. Don't send email, and don't upload anywhere else,
      yourself.

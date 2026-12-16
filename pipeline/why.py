@@ -7,7 +7,8 @@
 
 Reads the analysis in aiw_work/ (analyze.py must have run) and gives, for one sentence:
   - its label, the rule that gave it, and the numbers the rule used;
-  - its words in order, with where each run of words first appeared and when;
+  - its words in order, with where each run of words first appeared and when (and which of them an AI output only
+    kept from an earlier version of the sentence);
   - every earlier version of the sentence, from its first draft to the final text, traced again the way
     first_draft.py does it (this reads the whole history, so it can take a minute);
   - the AI output closest to it, and what the person wrote to the AI just before.
@@ -18,11 +19,10 @@ nothing in the analysis and sends nothing. Standard library only; Python >= 3.9.
 """
 import argparse
 import csv
-import difflib
 import os
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import first_draft as fd  # noqa: E402
@@ -34,7 +34,7 @@ import settings  # noqa: E402
 
 SHOWN = {name: text.split(" (")[0] for name, _, _, text in label_pdf.SENTENCE_STYLE}
 WIDTH = 100
-KEPT_RUN = 3  # words of the first draft count as still standing in the final sentence in runs of this many or more
+KEPT = "in_earlier_version"  # flag of a word an AI output kept from an earlier version (first_draft.kept_words)
 
 
 def rows(path):
@@ -167,10 +167,12 @@ def rule(s, draft):
              f"wrote them, {s['retyped']} were typed in by a person from the AI's text)")
     if ai / n < lb.MIXED_SHARE:
         human, unclear = round(float(s["share_human"]) * n), round(float(s["share_unclear"]) * n)
-        return (f"{share}. That is below {floor}, the share from which a sentence counts as written with AI. Of its "
+        near = " (with one more AI word it would be there)" if (ai + 1) / n >= lb.MIXED_SHARE else ""
+        return (f"{share}. That is below {floor}, the share from which a sentence counts as written with AI{near}. Of its "
                 f"words, {human} were typed by a person and {unclear} are unclear (pasted, with no source given), "
                 f"and the larger of the two names it: {shown(s['label'])}.")
-    head = f"{share}. That is at or above {floor}, the share from which a sentence counts as written with AI. "
+    near = " (with one AI word fewer it would be below)" if (ai - 1) / n < lb.MIXED_SHARE else ""
+    head = f"{share}. That is at or above {floor}, the share from which a sentence counts as written with AI{near}. "
     if s["first_draft_group"] == "Human":
         return (head + f"Its first draft is a person's ({draft}). A sentence a person drafted that now holds this "
                 f"many AI words is \"{shown(s['label'])}\".")
@@ -214,12 +216,12 @@ def explain(s, words, fds, V, P, step, S):
     o.add("Its words, in order, by where each run of words first appeared")
     runs = []
     for w in words[sid]:
-        key = (w["label"], w["event"], w["event_time"])
+        key = (w["label"], w["event"], w["event_time"], KEPT in w["flags"].split(";"))
         if runs and runs[-1][0] == key:
             runs[-1][1].append(w["word"])
         else:
             runs.append((key, [w["word"]]))
-    for (label, event, t), ws in runs:
+    for (label, event, t, back), ws in runs:
         ev = raw_of.get(event, "")
         m = P.M.get(ev)
 
@@ -234,9 +236,19 @@ def explain(s, words, fds, V, P, step, S):
             return event or "no six-word sequence of it was found anywhere: Overleaf's own record of who typed it"
 
         head = f"  {len(ws):3d} words  {label:<30} "
-        o.add(head + src(False) + (", " + when(t) if t else ""), head + src(True) + (", " + when(t) if t else ""))
+        tail = (", " + when(t) if t else "") + (" (*)" if back else "")
+        o.add(head + src(False) + tail, head + src(True) + tail)
         o.text(wrap('"' + (" ".join(ws) if len(ws) <= 16 else " ".join(ws[:9]) + " [...] " + " ".join(ws[-5:])) + '"',
                     "             "))
+    back = Counter(w["label"] for w in words[sid] if KEPT in w["flags"].split(";"))
+    if back:
+        o.add(wrap(f"(*) {sum(back.values())} of its words were already in the sentence before the AI output that "
+                   "changed the text next to them, and that output left them as they were. So they count as what "
+                   "they were before: " + ", ".join(f'{n} as "{label}"' for label, n in back.most_common())
+                   + ". (Going by the final text alone they would have counted as the AI's: words are matched in "
+                   "six-word sequences, and a change right next to them makes every such sequence around them new. A "
+                   "version of the sentence from before that output has them, in a run of "
+                   f"{lb.KEPT_RUN} or more words that the final sentence still has.)", "  "))
     o.add()
 
     # every version, from the first draft to the final sentence
@@ -248,38 +260,24 @@ def explain(s, words, fds, V, P, step, S):
             o.add()
         o.add("Its versions, from the first draft to the final sentence",
               "Its versions, from the first draft to the final sentence (words only: no punctuation, no LaTeX)")
-        for n, c in enumerate(reversed(chain), 1):
+        o.add("  (Under each version: how much of the next one was already there. One changed word breaks up to three")
+        o.add("  three-word sequences, so this share falls faster than the share of words.)")
+        order = list(reversed(chain))
+        for n, c in enumerate(order, 1):
             r = V.rows[c[0]]
+            # what the score of this step measured (first_draft.similar): three-word sequences, or content words
+            later = V.rows[order[n][0]]["g3"] if n < len(order) else fd.grams3(final)
+            by3 = len(c) > 2 or (later and len(later & r["g3"]) / len(later) >= fd.THRESHOLDS[lb.DIRECTION_THRESHOLD])
+            unit = "three-word sequences" if by3 else "content words (not counting words like \"the\" or \"of\")"
             head = f"  {n}. {when(fd.iso(r['t'])) or 'before everything else'}  "
             tail = "   <- the first draft" if n == 1 else ""
             o.add(head + version_words(r, P, S, False) + f", {len(r['w'])} words" + tail,
                   head + version_words(r, P, S, True) + tail)
             o.text(wrap('"' + clip(" ".join(r["w"]), 700) + '"', "       "))
             nxt = "the final sentence" if n == len(chain) else f"version {n + 1}"
-            o.add(f"       {c[1]:.0%} of {nxt} is already in this version"
+            o.add(f"       {c[1]:.0%} of the {unit} of {nxt} are already in this version"
                   + (" (the AI rewrote this text of the person's)" if len(c) > 2 else ""))
         o.add()
-        # AI words of the final sentence that already stood in a person's first draft
-        first = V.rows[chain[-1][0]]["w"]
-        if s["first_draft_group"] == "Human" and len(final) == len(words[sid]):
-            kept = set()
-            for _, b, size in difflib.SequenceMatcher(None, first, final, autojunk=False).get_matching_blocks():
-                if size >= KEPT_RUN:  # a single shared word can be chance
-                    kept.update(range(b, b + size))
-            ai = [j for j, w in enumerate(words[sid]) if w["group"] == "AI"]
-            old = [j for j in ai if j in kept]
-            n = int(s["counted"] or 0)
-            if old and n:
-                said = " ".join(("" if i and j == old[i - 1] + 1 else "... " if i else "") + words[sid][j]["word"]
-                                for i, j in enumerate(old))
-                note = (f"Of its {len(ai)} AI words, {len(old)} already stood in that first draft, in the same "
-                        f"order and in runs of {KEPT_RUN} words or more{{}}. The usual reason: a word goes to the "
-                        "earliest source of any six-word sequence that holds it, and these words stand in "
-                        "stretches of fewer than six unchanged words, so every six-word sequence around them is "
-                        "new with the AI's text. Counted as the person's, they would leave the sentence "
-                        f"{len(ai) - len(old)} AI words of {n} ({(len(ai) - len(old)) / n:.0%}).")
-                o.add(wrap(note.format(""), "  "), wrap(note.format(f" (\"{clip(said, 200)}\")"), "  "))
-                o.add()
         if f.get("prompt_input"):
             o.add(wrap(f"What the person gave the AI before this draft: {f['prompt_input']}"
                        + (f" (the draft repeats {float(f['prompt_reuse']):.0%} of its three-word sequences and "
@@ -293,18 +291,27 @@ def explain(s, words, fds, V, P, step, S):
     if m:
         hit = closest(m["text"], sentence_labels.words_of(s["text"]))
         tail = (f", {when(m['created_at'])}"
-                + (f" (the final sentence keeps {hit[1]['kept']} of its words, replaces {hit[1]['replaced']}, "
-                   f"drops {hit[1]['deleted']} and adds {hit[1]['added']})" if hit else ""))
-        o.add("The AI text closest to it: " + place(m, ev, S, False) + tail,
-              "The AI text closest to it: " + place(m, ev, S, True) + tail)
+                + (f" (of that AI text's words, the final sentence keeps {hit[1]['kept']}, replaces "
+                   f"{hit[1]['replaced']} and drops {hit[1]['deleted']}; it adds {hit[1]['added']})" if hit else ""))
+        o.add(wrap("The AI text closest to it: " + place(m, ev, S, False) + tail, ""),
+              wrap("The AI text closest to it: " + place(m, ev, S, True) + tail, ""))
         if hit:
             o.text(wrap('"' + clip(hit[0], 900) + '"', "       "))
+            n = int(s["counted"] or 0)
+            ai = int(s["ai_as_written"] or 0) + int(s["retyped"] or 0)
+            if hit[1]["kept"] > ai and n > ai:
+                o.add(wrap("That it holds words of the sentence does not make them AI words: a word counts for where "
+                           f"it first appeared, and {n - ai} of the sentence's {n} counted words first appeared "
+                           "somewhere else (the list of its words above). An AI output repeats a person's words when "
+                           "it works on their text.", "  "))
         for text, is_draft in P.context(ev, 1)[-2:]:
             n = len(mp.tokenize(text))
             near = closest(text, sentence_labels.words_of(s["text"]))
-            o.add(f"  Before it the person sent {'a long text or a file' if is_draft else 'a message'} of {n} words.",
-                  f"  Before it the person sent {'a long text or a file' if is_draft else 'a message'} of {n} words"
-                  + (". The part of it closest to the sentence:" if near else ", which starts:"))
+            sent = f"Before it the person sent {'a long text or a file' if is_draft else 'a message'} of {n} words"
+            o.add(wrap(sent + (f", with a passage close to this sentence in it ({near[1]['kept']} of the passage's "
+                               "words are in the final sentence)." if near
+                               else "; no passage of it is close to this sentence."), "  "),
+                  "  " + sent + (". The part of it closest to the sentence:" if near else ", which starts:"))
             o.text(wrap('"' + clip(near[0] if near else text, 600 if near else 200) + '"', "       "))
         o.add()
     elif s["label"] in ("AI", "AI, human-edited", "Human, AI-edited"):
@@ -318,8 +325,12 @@ def explain(s, words, fds, V, P, step, S):
             "    typed (if it was typed in Overleaf) or as unclear (if it was pasted).",
             f"  - The label is for the whole sentence. From {lb.MIXED_SHARE:.0%} AI words on, a sentence the person "
             "drafted is",
-            f"    \"{SHOWN['Human, AI-edited']}\", however small the AI's change was.",
-            "  - Words are matched in six-word sequences, so short stretches next to an AI change can go to the AI.",
+            f"    \"{SHOWN['Human, AI-edited']}\"; below that it is \"{SHOWN['Human']}\", also when the AI changed "
+            "a word or two of it.",
+            "  - Words are matched in six-word sequences, which can run on into the neighbouring sentences. Three or more",
+            "    words in a row that an AI output kept from an earlier version of the sentence go back to what they were;",
+            "    one or two words between two AI changes still go to the AI, and so do kept words whose earlier version",
+            "    was not collected.",
             f"  - The {lb.MIXED_SHARE:.0%} is a line the study set by hand, the same for every sentence and every paper. "
             "Most sentences are",
             "    far from it: they hold no AI words, or mostly AI words."):
@@ -342,7 +353,7 @@ def main():
     ap.add_argument("sentence", nargs="?", help="a sentence id (P012.S03) or a few words of the sentence, in quotes")
     ap.add_argument("--label", help="list the sentences with this label")
     ap.add_argument("--show", action="store_true",
-                    help="also print the text of every version (only when the author asks you to read it with them)")
+                    help="also print the text of every version (only when the author asks for the text in the chat)")
     ap.add_argument("--work", help="the work folder (default: aiw_work next to mydata)")
     a = ap.parse_args()
     work = os.path.abspath(a.work or os.path.join(os.path.dirname(os.path.abspath(a.mydata)), "aiw_work"))
@@ -390,10 +401,11 @@ def main():
     with open(dest, "w", encoding="utf-8") as f:
         f.write("\n".join(o.file) + "\n")
     print("\n".join(o.file if a.show else o.shown))
-    print(f"\nFor the author to read, the same with the text of every version and of the AI output (it stays on "
-          f"this computer):\n  {dest}")
+    print(f"\nFor the author to read, the same with the text of every version and of the AI output, and with the "
+          f"titles of the conversations (it stays on this computer):\n  {dest}")
     if not a.show:
-        print("  (--show prints that text here: only if the author asks you to read it with them.)")
+        print("  (Open that file for them or give them its path; don't open or search it yourself. --show prints "
+              "its text here: only if the author asks for the text in the chat.)")
     print(AFTER.format(sid=hits[0]["id"], label=hits[0]["label"]))
 
 

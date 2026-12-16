@@ -22,12 +22,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S = None  # the current Settings
 
 # The parts of the method that can be switched, the same for every paper (a contributor folder's settings.json can
-# override them for that paper).
+# override them for that paper). All are on since 2026-12-16.
 METHOD = {
-    "footnotes_apart": False,  # True: a footnote is a unit of its own (its own sentences and labels), not a part of
-                               # the sentence that holds it
-    "appendix": False,         # True: the appendix is analysed too, as blocks of its own (the main text's numbers
-                               # stay as they are)
+    "footnotes_apart": True,  # a footnote is a unit of its own (its own sentences and labels), not a part of the
+                              # sentence that holds it
+    "appendix": True,         # the appendix is analysed too, as blocks of its own (the main text's numbers stay as
+                              # they are)
+    "kept_words": True,       # a word the 6-gram rule gives to an AI output although an earlier version of its
+                              # sentence already had it keeps the label it had there (first_draft.kept_words)
 }
 
 

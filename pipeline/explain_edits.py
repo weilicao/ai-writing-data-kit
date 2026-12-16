@@ -10,6 +10,9 @@ most of its AI words came from:
            repeated unchanged; not an edit, and it keeps its original author
   retyped  a word Weili put in herself, in a sentence that closely follows an earlier Claude sentence
            (see retyped.py), so it was read in a Claude reply and retyped rather than written fresh
+Before that, a word the 6-gram rule gives to an AI output although an earlier version of the sentence already had it
+goes back to the label it had there (first_draft.kept_words; settings.METHOD "kept_words"): a person's words that
+the AI left alone between two nearby changes are the person's, and "echoed" (the AI output repeated them).
 
 Outputs in ../analysis:
   paper_sentences.csv   every sentence: section, class, AI share, writer, source chat
@@ -25,6 +28,7 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import first_draft as fd  # noqa: E402
 import match_provenance as mp  # noqa: E402
 import labels as lb  # noqa: E402
 import retyped as rt  # noqa: E402
@@ -85,6 +89,27 @@ def event_id(meta):
     if "file" in meta:
         return f"template:{meta['project'] + ':' if meta.get('project') else ''}{meta['file']}"
     return ""
+
+
+def token(label, meta, ngram):
+    """A word's record from its label and the event that decided it (meta: the event, with its time as "ts")."""
+    return {"cat": "ai" if label.startswith("ai:") else "human", "who": who(label), "label": label,
+            "conversation": meta.get("conversation", ""), "ts": meta.get("ts"),
+            "first_seen": meta.get("conversation") or (f"Overleaf v{meta['toV']}" if "toV" in meta else ""),
+            "event": event_id(meta), "ngram": ngram}
+
+
+def sentence_spans(text, foot, toks, idx, u_kind, u_start, u_end):
+    """(start, end, positions in idx) of each sentence of a unit whose tokens are toks[i] for i in idx. A float's
+    other text (kind "table") is one sentence; a footnote that is a unit of its own is not part of the sentence
+    that holds it."""
+    # the unit's own text at the same length, so that a position in it is a position in the paper
+    own = text[u_start:u_end] if u_kind == "footnote" else mp.without_footnotes(text, foot, u_start, u_end, " ")
+    bounds = [u_start] + ([u_start + m.end() for m in SENT_SPLIT.finditer(own)] if u_kind != "table" else []) + [u_end]
+    for s_start, s_end in zip(bounds, bounds[1:]):
+        js = [j for j, i in enumerate(idx) if s_start <= toks[i][1] < s_end]
+        if js:
+            yield s_start, s_end, js
 
 
 def norm(words):
@@ -149,7 +174,8 @@ def align_sentence(js, words, cat, labs, msgs, ins_events, del_events, removals,
             continue
         gone = rwords[lo + a1:lo + a2]
         human = [b for b in range(b1, b2) if cat[js[b]]["cat"] == "human"]
-        other_ai = [b for b in range(b1, b2) if cat[js[b]]["cat"] == "ai"]
+        # words another AI output brought: its own, or words of an earlier version that it kept ("kept_from")
+        other_ai = [b for b in range(b1, b2) if cat[js[b]]["cat"] == "ai" or cat[js[b]].get("kept_from")]
         human_by = Counter(cat[js[b]]["who"] for b in human)
         status = ""
         if gone:
@@ -235,7 +261,8 @@ def units(text, kind, foot=None):
 def main():
     S = settings.parse_args()
     events = mp.build_events()
-    text, pieces, toks, labels = mp.label_paper(mp.make_origin_cache(events, K), K)
+    origin_cache = mp.make_origin_cache(events, K)
+    text, pieces, toks, labels = mp.label_paper(origin_cache, K)
     kind = mp.regions(text)
     foot = mp.footnote_mask(text, kind)
     for i in range(len(text)):
@@ -252,34 +279,47 @@ def main():
         prior = [name for p, name in secs if p <= pos]
         return prior[-1] if prior else ""
 
-    sent_rows, edit_rows, unit_rows = [], [], []
+    all_units = []
     for u_kind, u_start, u_end in units(text, kind, foot):
         idx = [i for i, (_, s, _) in enumerate(toks) if u_start <= s < u_end and kind[s] == ("float" if u_kind == "table" else u_kind)]
-        if not idx:
-            continue
+        if idx:
+            all_units.append((u_kind, u_start, u_end, idx))
+
+    # words the 6-gram rule gives to an AI output although an earlier version of the sentence already had them
+    kept = {}
+    if S.get("kept_words"):
+        sents = [[idx[j] for j in js] for u_kind, u_start, u_end, idx in all_units
+                 for _, _, js in sentence_spans(text, foot, toks, idx, u_kind, u_start, u_end)]
+        found = fd.kept_words(fd.build_versions(S), [
+            ([toks[i][0] for i in sent], {p: labels[i][1]["ts"] for p, i in enumerate(sent) if labels[i][0].startswith("ai:")})
+            for sent in sents], origin_cache, S)
+        for sent, f in zip(sents, found):
+            for p, (t, label, meta, gram, version, shared) in f.items():
+                # "echoed": an AI output repeated the word, namely the one the 6-gram rule gave it to (ai_event);
+                # kept_from: the event of the earlier version that shows where the word comes from. The deciding
+                # 6-gram is that version's and can hold words that are not in the paper: with "redact" (shared
+                # results) only its words in the run that the final sentence still has are kept
+                kept[sent[p]] = dict(token(label, dict(meta, ts=t), " ".join(shared if S.get("redact") else gram)),
+                                     cat="echoed", ai_event=event_id(labels[sent[p]][1]), kept_from=version)
+
+    sent_rows, edit_rows, unit_rows = [], [], []
+    for u_kind, u_start, u_end, idx in all_units:
         words = [toks[i][0] for i in idx]
         labs = [labels[i] for i in idx]
         # per-token category; removals keyed by the unit token index they precede
-        cat = [{"cat": "ai" if l[0].startswith("ai:") else "human", "who": who(l[0]), "label": l[0],
-                "conversation": l[1].get("conversation", ""), "ts": l[1].get("ts"),
-                "first_seen": l[1].get("conversation") or (f"Overleaf v{l[1]['toV']}" if "toV" in l[1] else ""),
-                "event": event_id(l[1]),
-                "ngram": " ".join(w for w, _, _ in toks[l[1]["ngram_start"]:l[1]["ngram_start"] + K])
-                if "ngram_start" in l[1] else ""}
-               for l in labs]
+        cat = [kept.get(i) or token(l[0], l[1], " ".join(w for w, _, _ in toks[l[1]["ngram_start"]:l[1]["ngram_start"] + K])
+                                    if "ngram_start" in l[1] else "")
+               for i, l in zip(idx, labs)]
         removals, unit_sources = {}, Counter()
 
         def own(a, b, fill=""):
             """The unit's text from a to b, without a footnote that is a unit of its own."""
             return text[a:b] if u_kind == "footnote" else mp.without_footnotes(text, foot, a, b, fill)
 
-        unit_text = own(u_start, u_end, " ")  # the same length, so that a position in it is a position in the paper
-        bounds = [u_start] + ([u_start + m.end() for m in SENT_SPLIT.finditer(unit_text)] if u_kind != "table" else []) + [u_end]
-        for s_start, s_end in zip(bounds, bounds[1:]):
-            js = [j for j, i in enumerate(idx) if s_start <= toks[i][1] < s_end]
-            if not js:
-                continue
-            # words Weili put in herself that follow an earlier Claude sentence count as retyped Claude text
+        for s_start, s_end, js in sentence_spans(text, foot, toks, idx, u_kind, u_start, u_end):
+            # words Weili put in herself that follow an earlier Claude sentence count as retyped Claude text (not the
+            # words an AI output kept from an earlier version, which are "echoed": the retyped rule sees the same
+            # words with and without "kept_words")
             mine = [j for j in js if cat[j]["cat"] == "human" and cat[j]["label"].startswith(f"human:{me()}")]
             match = None
             if len(mine) >= 4:
