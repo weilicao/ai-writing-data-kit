@@ -25,7 +25,7 @@ machines; `aiw_work/bundle`, `aiw_work/parsed` and `aiw_work/analysis` never do.
 team: it is not released publicly, and is shared with other researchers only on request.
 
 Work out everything you can yourself. Ask the user only for what is listed in step 1 and in section 12. This file
-is long (about 650 lines): read all of it before you start, in parts if your tool cuts long files short.
+is long (about 700 lines): read all of it before you start, in parts if your tool cuts long files short.
 
 Study contact: Weili Cao, weili.cao@duke.edu. Upload link (Duke Box File Request; only the study team can see
 uploads): https://duke.app.box.com/f/b381de52ca74476dbe81feb0e857347f
@@ -259,7 +259,9 @@ poll it, so your tool call doesn't time out.
 9. **The initial draft.** The check also looks at the earliest project: whether it already held much more than a
    template at v0, or got a large block of text in one go in its first days (a paste or an upload). Either means
    the first draft may have been written elsewhere. Ask the user; if it was another Overleaf project, ask for its
-   link and add it; otherwise record where it was written in `gaps`.
+   link and add it; otherwise record where it was written in `gaps`. If they say it started from a template, or
+   was written in these projects, say so in `notes` and go on: the check repeats its note, which is only a
+   reminder.
 
 10. **The paper's source, for the highlighted paper.** The user sees their paper with every sentence highlighted
    by its label, as a PDF and as a zip for Overleaf; for its figures and style files the analysis needs the
@@ -267,8 +269,9 @@ poll it, so your tool call doesn't time out.
    For each project, in the Overleaf tab, `fetch("/project/<id>/download/zip", {credentials: "include"})` (the
    project menu's Download → Source; a zip of a few MB) and save it as a download named
    `paper_source_<id>.zip`, as in section 2; move it into `mydata/`, unopened. The analysis uses the one of the
-   project it analyses (the one with the most edits). If the user would rather not, leave them out: the
-   highlighted paper is then made from the .tex files alone, with grey boxes for figures.
+   project it analyses (the one with the most edits). If the user would rather not, or a download fails, leave
+   them out and go on: the highlighted paper is then made from the .tex files alone, with grey boxes for
+   figures. Nothing else is lost, so this is no gap.
 
 **The writing period ("window"):** from 7 days before the first text edit to 7 days after the last, over all
 the projects. A text edit is an update with at least one `i` or `d` segment, ignoring updates whose
@@ -448,7 +451,7 @@ of agents that ran on a server stay on that server until the user downloads them
 
 ```json
 {
-  "kit_version": "instructions-5",
+  "kit_version": "instructions-6",
   "collected_by": "<your name and model>",
   "paper": {"title": "", "overleaf_projects": [{"project_id": "", "name": "", "first_edit": "", "last_edit": "",
             "text_edits": 0, "tex_files": [], "github_sync": null}], "text_files": [], "comment_macros": []},
@@ -472,6 +475,7 @@ of agents that ran on a server stay on that server until the user downloads them
   "other_ai_tools": [{"tool": "", "what": "exported to other/ | could not export"}],
   "excluded": [{"file": "", "id": "", "created_at": "", "messages": 0, "reason": ""}],
   "gaps": [],
+  "label_feedback": [],
   "notes": ""
 }
 ```
@@ -495,6 +499,11 @@ of agents that ran on a server stay on that server until the user downloads them
 - `people`: everyone in the Overleaf histories, with the characters they inserted.
 - `comment_macros`: macros defined in the paper that look like inline comments, e.g.
   `\newcommand{\jd}[1]{\textcolor{red}{...}}`. Co-authors often comment this way, e.g. `\jd{fix this}`.
+- `label_feedback`: labels the user says are wrong, added at the review (section 12), one entry per sentence:
+  `{"sentence": "P012.S03", "label": "Human, AI-edited", "author_says": "Human", "note": "..."}`. `author_says`
+  is the label they think is right, in the data's names (`AI`, `AI, human-edited`, `Human, AI-edited`, `Human`,
+  `Unclear`); `note` is why, in a few of their own words, with no text of the paper or of a chat. It goes with
+  the results.
 
 ## 9. Keep only what is about the paper (chats, web sessions, Codex tasks, agent sessions)
 
@@ -509,7 +518,8 @@ as they are. Decide **with code**, not by reading:
 - Keep an item if **at least 3 distinct 6-word runs** of its text also occur in the paper text, **or** it contains the paper's title (ignoring case and spacing), **or** the name
   of a synced repo, **or** it is about LaTeX or Overleaf (`latex`, `overleaf`, `.tex`, `.bib`, `\section`, `\cite`...).
 - The analysis runs this test again, with its own code, on what you keep: an item kept by mistake is not used,
-  but an item left out is lost. So when unsure, keep.
+  but an item left out is lost. So when unsure, keep. Its counts can therefore be lower than yours: at the
+  review, give the user the numbers of the `RESULT` block.
 - Everything else from the window is left out of the bundle. Record each left-out item in `about.json` →
   `excluded` with **only** its file, id, date, message count and the reason.
 - Write a review list **next to** `mydata/`, not inside it: `mydata_REVIEW.txt`, one line for every kept and
@@ -616,11 +626,34 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
      collected, sessions that were already deleted);
    - that **`aiw_work/results/` is what would be sent**, that they choose which of its files go and how, and
      that `mydata_REVIEW.txt` lists the chats and sessions kept and left out (it stays on their computer);
+   - that **they can ask you why any sentence has its label**, and tell you if they think a label is wrong;
    - anything listed under "To review".
 
    Then ask: *"Does this look right? You can ask me to change something first."* Change what they ask (for
    example leave out a source: set its `share` to `none` in `about.json` → `sources`, remove its files, and run
    `analyze.py` again).
+
+   **When they ask why a sentence has its label, or doubt one,** run
+
+   ```
+   python3 -I pipeline/why.py mydata "a few words of the sentence"
+   ```
+
+   (or give the sentence's id from `label_report.html`, such as `P012.S03`; `--label "Human, AI-edited"` lists
+   the sentences that have one label). It prints the rule that gave the label with this sentence's own numbers,
+   where and when each run of its words first appeared, and every version of the sentence from its first draft
+   to the final text, in numbers, times and neutral names only. It writes the same with the text of every version
+   and of the AI output to `aiw_work/why/<id>.txt`. Tell them what it found in plain words, and open that file
+   for them: it shows the earlier draft and the AI text behind the label, and it stays on their computer. Print
+   the text yourself (`--show`) only if they ask you to read it with them.
+
+   A sentence is labeled as a whole: a sentence the person drafted counts as edited by AI once 15% of its words
+   are the AI's, and below that it is "Human" or "Unclear". The 15% is a line the study set by hand, the same for
+   every sentence and every paper; most sentences are far from it (no AI words, or mostly AI words), and
+   `why.py` says when a sentence is over it only because of how words are matched. **Don't change a label, the
+   data or `pipeline/` to make a label come out differently.** If they still say a label is wrong, add it to `about.json` →
+   `label_feedback` (section 8) and run `python3 -I pipeline/analyze.py mydata --results-only`: their view goes
+   with the results, next to the label the analysis gave.
 2. **Ask what to send**, in one message (with a multiple-choice tool if you have one). Nothing is sent before
    they answer.
    - **The results** (skip this if they answered no to consent question b):
@@ -643,8 +676,8 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
      - if they leave files out: `python3 -I pipeline/analyze.py mydata --leave-out FILE...` (`--leave-out text`
        for "only the numbers"). The choice holds for later runs; `--leave-out` with no name undoes it, and all
        files are sent again.
-     - if only a consent answer changed: `python3 -I pipeline/analyze.py mydata --results-only`. It changes
-       nothing about which files are sent.
+     - if only a consent answer or `label_feedback` changed: `python3 -I pipeline/analyze.py mydata
+       --results-only`. It changes nothing about which files are sent.
 
      Either takes seconds: the analysis is not run again, `results.zip` is built without the left-out files
      (they are kept in `aiw_work/not_sent/`), and the results record what they chose. `about.json` and

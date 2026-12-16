@@ -1,7 +1,8 @@
 """Word-level breakdown of the main paper by label (scripts/labels.py), from paper_units.jsonl -> word_breakdown.csv.
 
 One row per (block, group, category): Body (prose paragraphs), Captions and Tables (captions, table cells,
-figure and algorithm text), and All. Shares leave out Excluded words.
+figure and algorithm text), and All; with the setting "appendix" also the appendix's two blocks and Main text
+(levels.report_blocks). Shares leave out Excluded words.
 """
 import csv
 import json
@@ -11,9 +12,9 @@ from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import labels as lb  # noqa: E402
+import levels  # noqa: E402
 import settings  # noqa: E402
 
-BLOCKS = ["Body", "Captions and Tables", "All"]
 MEANING = {
     "AI-generated": "first appeared in this AI tool's output (chat reply, agent reply or text an agent wrote)",
     "AI, retyped": "put in by the contributor, but the sentence follows an earlier AI sentence (retyped rule)",
@@ -32,22 +33,19 @@ def meaning(cat):
     return next((m for k, m in MEANING.items() if k in cat), "")
 
 
-def block(kind):
-    return "Body" if kind == "prose" else "Captions and Tables"
-
-
 def main():
     S = settings.parse_args()
     A = S.analysis
-    c = Counter()
-    for l in open(os.path.join(A, "paper_units.jsonl")):
-        u = json.loads(l)
+    c, units = Counter(), [json.loads(l) for l in open(os.path.join(A, "paper_units.jsonl"))]
+    BLOCKS = levels.report_blocks(levels.block(u) for u in units)
+    for u in units:
         for t in u["tokens"]:
             g, cat = lb.word_label(t, S)
-            for b in (block(u["kind"]), "All"):
-                c[(b, g, cat)] += 1
-                if "repeated_by_ai" in lb.flags(t, S):
-                    c[(b, "flag", "repeated_by_ai")] += 1
+            for b in BLOCKS:
+                if levels.in_block(levels.block(u), b):
+                    c[(b, g, cat)] += 1
+                    if "repeated_by_ai" in lb.flags(t, S):
+                        c[(b, "flag", "repeated_by_ai")] += 1
     order = sorted({(g, cat) for b, g, cat in c if g != "flag"},
                    key=lambda x: (lb.GROUPS.index(x[0]), -c[("All",) + x], x[1]))
     with open(os.path.join(A, "word_breakdown.csv"), "w", newline="") as f:
@@ -55,6 +53,8 @@ def main():
         w.writerow(["block", "group", "category", "meaning", "words", "share"])
         for b in BLOCKS:
             n = sum(v for (bb, g, _), v in c.items() if bb == b and g not in ("Excluded", "flag"))
+            if not n:
+                continue  # a block without counted words (a paper with no figure or table)
             groups = Counter()
             for g, cat in order:
                 v = c[(b, g, cat)]

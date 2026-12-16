@@ -37,7 +37,9 @@ What happens next:
    your browser.
 3. **It shows you the result:** one page with the numbers (`START_HERE.html`) and your paper highlighted by label
    (`label_pdf.pdf`, or a zip you upload to Overleaf to see it there). You can ask it to change things first, for
-   example to leave out a source.
+   example to leave out a source. **If a label looks wrong to you, ask your agent why that sentence has it:** it
+   shows you the sentence's first draft and the AI text behind the label. If you still disagree, say so, and your
+   view is recorded with the results.
 4. **Nothing is sent until you approve it.** You choose which result files to send, and how: your agent uploads
    them to my Duke Box folder (only the study team can see it), you upload them yourself, or you send them to me
    another way.

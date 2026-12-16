@@ -6,7 +6,8 @@ Reads analysis/paper_units.jsonl (explain_edits.py). Writes to analysis/:
                         Overleaf version / commit / template)
   level_sentences.csv   every sentence: share per group and category, edit counts, AI sources; its label is added
                         by sentence_labels.py (after first_draft.py, since the label needs the first draft)
-Blocks: Body (prose) and Captions and Tables (captions, table cells, figure and algorithm text).
+Blocks: Body (prose) and Captions and Tables (captions, table cells, figure and algorithm text); with the
+setting "appendix", the appendix as Appendix and Appendix Captions and Tables.
 """
 import csv
 import json
@@ -28,8 +29,34 @@ def iso(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if ts else ""
 
 
-def block(kind):
-    return "Body" if kind == "prose" else "Captions and Tables"
+def block(u):
+    """The block of a unit of paper_units.jsonl: Body (prose and its footnotes) or Captions and Tables; in the
+    appendix (analysed only with the setting "appendix"): Appendix or Appendix Captions and Tables."""
+    b = "Body" if u["kind"] in ("prose", "footnote") else "Captions and Tables"
+    if u.get("part") == "appendix":
+        return "Appendix" if b == "Body" else "Appendix Captions and Tables"
+    return b
+
+
+BLOCKS = ["Body", "Captions and Tables", "Appendix", "Appendix Captions and Tables"]
+MAIN = ("Body", "Captions and Tables")
+WHOLE = "All with appendix"
+
+
+def report_blocks(present):
+    """The rows of a summary, in order: Body, Captions and Tables and All (the main text; none of them ever holds
+    the appendix), then, when the appendix was analysed and has text, its blocks and "All with appendix" (the whole
+    paper). `present`: the blocks of the units."""
+    present = set(present)
+    appendix = [b for b in BLOCKS if b not in MAIN and b in present]
+    return list(MAIN) + ["All"] + appendix + ([WHOLE] if appendix else [])
+
+
+def in_block(unit_block, report_block):
+    """Does a unit of block `unit_block` count in the row `report_block` of a summary?"""
+    if report_block == "All":
+        return unit_block in MAIN
+    return report_block in (WHOLE, unit_block)
 
 
 def removed_in(tokens, after_end=()):
@@ -66,7 +93,7 @@ def unit_row(uid, level, blk, section, tokens, removed, S, text=""):
 def sentence_tokens(units):
     """(sentence id, paragraph id, block, section, tokens, tokens' unit) for every sentence, in order."""
     for pi, u in enumerate(units, 1):
-        pid, blk = f"P{pi:03d}", block(u["kind"])
+        pid, blk = f"P{pi:03d}", block(u)
         starts = u["sentence_starts"] + [u["end"] + 1]
         for si, (a, b) in enumerate(zip(starts, starts[1:]), 1):
             toks = [t for t in u["tokens"] if a <= t["s"] < b]
@@ -88,12 +115,17 @@ def main():
     text = mp.paper()[0]
     units = [json.loads(l) for l in open(os.path.join(A, "paper_units.jsonl"))]
     flat = lambda s: " ".join(s.split())  # noqa: E731
+    foot = mp.footnote_mask(text, mp.regions(text))
+
+    def sentence_text(toks):
+        """The sentence as it stands in the paper, without a footnote that is a unit of its own."""
+        a, b = toks[0]["s"], toks[-1]["e"]
+        return flat(text[a:b] if foot[a] else mp.without_footnotes(text, foot, a, b))
 
     words, sents, ngrams = [], [], OrderedDict()
     for sid, pid, blk, section, toks, last in sentence_tokens(units):
         after = last["removed_after_end"] if last else ()
-        sents.append(unit_row(sid, "sentence", blk, section, toks, removed_in(toks, after), S,
-                              flat(text[toks[0]["s"]:toks[-1]["e"]])))
+        sents.append(unit_row(sid, "sentence", blk, section, toks, removed_in(toks, after), S, sentence_text(toks)))
         for t in toks:
             g, cat = lb.word_label(t, S)
             words.append(OrderedDict(

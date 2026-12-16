@@ -197,28 +197,38 @@ def align_sentence(js, words, cat, labs, msgs, ins_events, del_events, removals,
     return {"reply": reply, "paste": paste, "edits": edits}
 
 
-def units(text, kind):
+def units(text, kind, foot=None):
     """Paragraphs of prose in the analysed part of the paper (mp.body_span: \\begin{abstract} to the appendix), plus
-    each caption and each float's other text (table cells, figure and algorithm text: kind "table")."""
-    start, end = mp.body_span(text)
+    each caption and each float's other text (table cells, figure and algorithm text: kind "table"), and each
+    footnote that `kind` marks as one (`foot`: mp.footnote_mask, which tells two footnotes apart)."""
+    start, end, appendix = mp.body_span(text)
     out = []
     for m in re.finditer(r"(?s)(?:[^\n]|\n(?!\s*\n))+", text):
         # a paragraph match can start at the newline before \begin{abstract}, so compare its end
         if m.end() <= start or m.start() >= end:
             continue
-        for k in ("prose", "caption", "table"):
-            chars = [i for i in range(max(m.start(), start), min(m.end(), end))
-                     if kind[i] == ("float" if k == "table" else k)]
-            if not chars:
-                continue
-            # split a paragraph that holds several captions into one unit per caption
-            run = [chars[0]]
-            for i in chars[1:]:
-                if i != run[-1] + 1 and k != "prose":
-                    out.append((k, run[0], run[-1] + 1))
-                    run = []
-                run.append(i)
-            out.append((k, run[0], run[-1] + 1))
+        spans = [(max(m.start(), start), min(m.end(), end))]
+        if appendix is not None and spans[0][0] < appendix < spans[0][1]:
+            # the appendix is analysed too and starts inside this paragraph: its part is a unit of the appendix
+            spans = [(spans[0][0], appendix), (appendix, spans[0][1])]
+        for a, b in spans:
+            for k in ("prose", "footnote", "caption", "table"):
+                chars = [i for i in range(a, b) if kind[i] == ("float" if k == "table" else k)]
+                if not chars:
+                    continue
+                # prose: one unit per paragraph. A paragraph that holds several captions: one unit per caption.
+                # Footnotes: one unit per footnote (a comment inside a footnote does not end it).
+                run = [chars[0]]
+                for i in chars[1:]:
+                    if k == "footnote":
+                        new = any(foot[j] != foot[i] for j in range(run[-1], i))
+                    else:
+                        new = i != run[-1] + 1 and k != "prose"
+                    if new:
+                        out.append((k, run[0], run[-1] + 1))
+                        run = []
+                    run.append(i)
+                out.append((k, run[0], run[-1] + 1))
     return out
 
 
@@ -227,9 +237,13 @@ def main():
     events = mp.build_events()
     text, pieces, toks, labels = mp.label_paper(mp.make_origin_cache(events, K), K)
     kind = mp.regions(text)
+    foot = mp.footnote_mask(text, kind)
+    for i in range(len(text)):
+        if foot[i] and kind[i] == "prose":
+            kind[i] = "footnote"
     secs = mp.section_index(text)
     msgs = {m["message_id"]: m for m in mp.load_jsonl("chat_messages.jsonl")}
-    start, end = mp.body_span(text)
+    start, end, appendix = mp.body_span(text)
     ins_events, del_events = overleaf_index({f for at, f, _, n in pieces if at < end and at + n > start})
     replies = rt.reply_sentences(mp.load_jsonl("chat_messages.jsonl"))
     reply_times = [r[0] for r in replies]
@@ -239,7 +253,7 @@ def main():
         return prior[-1] if prior else ""
 
     sent_rows, edit_rows, unit_rows = [], [], []
-    for u_kind, u_start, u_end in units(text, kind):
+    for u_kind, u_start, u_end in units(text, kind, foot):
         idx = [i for i, (_, s, _) in enumerate(toks) if u_start <= s < u_end and kind[s] == ("float" if u_kind == "table" else u_kind)]
         if not idx:
             continue
@@ -255,7 +269,11 @@ def main():
                for l in labs]
         removals, unit_sources = {}, Counter()
 
-        unit_text = text[u_start:u_end]
+        def own(a, b, fill=""):
+            """The unit's text from a to b, without a footnote that is a unit of its own."""
+            return text[a:b] if u_kind == "footnote" else mp.without_footnotes(text, foot, a, b, fill)
+
+        unit_text = own(u_start, u_end, " ")  # the same length, so that a position in it is a position in the paper
         bounds = [u_start] + ([u_start + m.end() for m in SENT_SPLIT.finditer(unit_text)] if u_kind != "table" else []) + [u_end]
         for s_start, s_end in zip(bounds, bounds[1:]):
             js = [j for j, i in enumerate(idx) if s_start <= toks[i][1] < s_end]
@@ -304,13 +322,15 @@ def main():
                 "source_chat": reply["title"] if reply else "",
                 "reply_at": reply["created_at"] if reply else "",
                 "pasted": f"{sent_edits['paste']['by']} {sent_edits['paste']['at'][:16]}" if sent_edits["paste"] else "",
-                "text": re.sub(r"\s+", " ", text[s_start:s_end]).strip(),
+                "text": re.sub(r"\s+", " ", own(s_start, s_end)).strip(),
                 "retyped_from_chat": match["message"]["title"] if match else "",
                 "retyped_from_sentence": match["reply_text"] if match else "",
                 "retyped_overlap": f"{match['containment']} words, {match['order']} order" if match else "",
             })
 
-        unit_rows.append({"section": section_at(u_start), "kind": u_kind, "start": u_start, "end": u_end,
+        unit_rows.append({"section": section_at(u_start), "kind": u_kind,
+                          **({"part": "appendix"} if appendix is not None and u_start >= appendix else {}),
+                          "start": u_start, "end": u_end,
                           "sources": [t for t, _ in unit_sources.most_common()],
                           "classes": [r["class"] for r in sent_rows if u_start <= r["start"] < u_end],
                           "sentence_starts": [r["start"] for r in sent_rows if u_start <= r["start"] < u_end],

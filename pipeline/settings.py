@@ -21,6 +21,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 S = None  # the current Settings
 
+# The parts of the method that can be switched, the same for every paper (a contributor folder's settings.json can
+# override them for that paper).
+METHOD = {
+    "footnotes_apart": False,  # True: a footnote is a unit of its own (its own sentences and labels), not a part of
+                               # the sentence that holds it
+    "appendix": False,         # True: the appendix is analysed too, as blocks of its own (the main text's numbers
+                               # stay as they are)
+}
+
 
 class Settings(dict):
     __getattr__ = dict.__getitem__
@@ -45,13 +54,13 @@ def setup(data=None):
     data = os.path.abspath(data or ROOT)
     if os.path.samefile(data, ROOT):
         from settings_root import WEILI_ICML  # noqa: E402 (repo root only)
-        s = Settings(WEILI_ICML, data=data, inp=os.path.join(ROOT, "raw"),
+        s = Settings({**METHOD, **WEILI_ICML}, data=data, inp=os.path.join(ROOT, "raw"),
                      parsed=os.path.join(ROOT, "parsed"), analysis=os.path.join(ROOT, "analysis"))
     else:
         inp = os.path.join(data, "bundle", "mydata")
         if not os.path.isdir(inp):
             raise SystemExit(f"{data}: no bundle/mydata/ folder")
-        s = Settings(derive(inp), data=data, inp=inp,
+        s = Settings({**METHOD, **derive(inp)}, data=data, inp=inp,
                      parsed=os.path.join(data, "parsed"), analysis=os.path.join(data, "analysis"))
         override = os.path.join(data, "settings.json")
         if os.path.exists(override):

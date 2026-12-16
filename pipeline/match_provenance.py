@@ -267,9 +267,10 @@ def locator(pieces):
 
 
 def body_span(text):
-    """(start, end) of the text that is analysed: from \\begin{abstract} (without one: from \\maketitle, or the
-    start of the document) to the appendix (\\appendix or an appendix environment; without one: to
-    \\end{document})."""
+    """(start, end, appendix) of the text that is analysed. It starts at \\begin{abstract} (without one: at
+    \\maketitle, or the start of the document). `appendix` is where the appendix starts (\\appendix or an appendix
+    environment), or None. The text ends at the appendix, or with the setting "appendix" at \\end{document}: the
+    appendix is then analysed too, as its own blocks."""
     start = text.find("\\begin{abstract}")
     if start < 0:
         doc = max(text.find("\\begin{document}"), 0)
@@ -278,7 +279,56 @@ def body_span(text):
     close = text.find("\\end{document}", start)
     end = close if close >= 0 else len(text)
     m = APPENDIX.search(text, start)
-    return start, (m.start(1) if m and m.start(1) < end else end)
+    appendix = m.start(1) if m and m.start(1) < end else None
+    return start, (end if appendix is None or S().get("appendix") else appendix), appendix
+
+
+def footnote_mask(text, kind):
+    """With the setting "footnotes_apart": a mask of the characters of every footnote in the prose
+    (\\footnote{...}, \\footnotetext{...}, with the command and its braces), which is then a unit of its own with
+    its own sentences, and is cut out of the sentence around it. Footnotes are marked 1 and 2 in turn, so that two
+    footnotes side by side stay two; 0 is text outside a footnote. Without the setting the mask is all 0: a
+    footnote is part of the sentence that holds it. `kind` is regions(text)."""
+    mask = bytearray(len(text))
+    if not S().get("footnotes_apart"):
+        return mask
+    mark = 1
+    for m in re.finditer(r"\\footnote(?:text)?\s*(?:\[[^\]]*\])?\s*\{", text):
+        if kind[m.start()] != "prose" or mask[m.start()]:
+            continue  # in a comment, in a caption or a table (it stays part of that text), or inside a footnote
+        depth, i = 1, m.end()
+        while i < len(text) and depth:
+            if text[i] == "\\":
+                i += 1  # an escaped character, e.g. \{ or \%
+            elif text[i] == "%":
+                i = text.find("\n", i) if "\n" in text[i:] else len(text)  # a comment: its braces don't count
+                continue
+            else:
+                depth += {"{": 1, "}": -1}.get(text[i], 0)
+            i += 1
+        mask[m.start():i] = bytes([mark]) * (i - m.start())
+        mark = 3 - mark
+    return mask
+
+
+def without_footnotes(text, mask, a, b, fill=""):
+    """text[a:b] without the footnotes that are units of their own (footnote_mask); `fill` takes the place of each
+    of their characters (" " keeps every position where it was)."""
+    if not any(mask[a:b]):
+        return text[a:b]
+    return "".join(fill if mask[i] else text[i] for i in range(a, b))
+    for m in re.finditer(r"\\footnote(?:text)?\s*(?:\[[^\]]*\])?\s*\{", text):
+        if kind[m.start()] != "prose":
+            continue  # in a comment, or in a caption or a table (it stays part of that text)
+        depth, i = 1, m.end()
+        while i < len(text) and depth:
+            if text[i] == "\\":
+                i += 1  # an escaped character, e.g. \{
+            else:
+                depth += {"{": 1, "}": -1}.get(text[i], 0)
+            i += 1
+        mask[m.start():i] = b"\x01" * (i - m.start())
+    return mask
 
 
 def label_text(text, origin_cache, k, fallback):

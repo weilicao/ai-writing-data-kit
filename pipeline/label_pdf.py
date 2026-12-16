@@ -203,16 +203,19 @@ def summary_page(S, kind, legend_items):
     if kind == "word":
         rows = [r for r in csv.DictReader(open(os.path.join(S.analysis, "level_summary.csv")))
                 if r["level"] == "word" and r["label"] == "(group total)" and r["share"]]
-    blocks = ["Body", "Captions and Tables", "All"]
     names = [x[0] for x in legend_items]
     share = {(r["block"], r["group"] if kind == "word" else r["label"]): float(r["share"]) for r in rows}
+    # the appendix has columns of its own when it was analysed (short names: the table must fit the page)
+    blocks = [b for b in levels.report_blocks(b for b, _ in share) if b != levels.WHOLE]
+    short = {"Appendix Captions and Tables": "App. Capt. and Tables"}
+    appendix = len(blocks) > 3
     esc = lambda s: s.replace("&", r"\&").replace("%", r"\%").replace("_", r"\_")  # noqa: E731
     lines = [r"\clearpage\onecolumn", r"\section*{How this paper was written: %s labels}" % kind,
-             r"\noindent Every labeled %s of the main text is highlighted by how it was written, traced through the "
+             r"\noindent Every labeled %s of the %s is highlighted by how it was written, traced through the "
              r"Overleaf history, the AI chats and the coding-agent sessions the authors gave. Shares are of words "
-             r"(template and excluded text left out)." % kind, r"\par\medskip",
+             r"(template and excluded text left out)." % (kind, "paper" if appendix else "main text"), r"\par\medskip",
              r"\begin{center}\begin{tabular}{l" + "r" * len(blocks) + "}", r"\hline",
-             "label & " + " & ".join(blocks) + r" \\ \hline"]
+             "label & " + " & ".join(short.get(b, b) for b in blocks) + r" \\ \hline"]
     for name, macro, _, text in legend_items:
         if any((b, name) in share for b in blocks):
             lines.append(r"\%s{%s} & " % (macro, esc(text)) + " & ".join(
@@ -224,8 +227,12 @@ def summary_page(S, kind, legend_items):
                      for name, _, _, text in legend_items] + [r"\end{description}"])
     else:
         lines += [r"\noindent " + esc(WORD_MEANING)]
-    lines += [r"\par\medskip\noindent\textit{Not labeled (black):} math, citations, labels, commands, the "
-              r"appendix, and the template.\par"]
+    excluded = any(r["level"] == "word" and r["group"] == "Excluded"
+                   for r in csv.DictReader(open(os.path.join(S.analysis, "level_summary.csv"))))
+    lines += [r"\par\medskip\noindent\textit{Not labeled (black):} math, citations, labels, commands, "
+              + ("" if appendix else "the appendix, ")
+              + ("text that reached Overleaf through a Git sync with no earlier source, " if excluded else "")
+              + r"and the template.\par"]
     return "\n".join(lines) + "\n"
 
 
