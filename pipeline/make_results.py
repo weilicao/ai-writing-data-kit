@@ -248,26 +248,7 @@ def shared_about(a):
     keep["agent_sessions"] = {k: {kk: v.get(kk) for kk in ("files_in_window", "kept", "rows_kept") if kk in v}
                               for k, v in (a.get("agent_sessions") or {}).items() if isinstance(v, dict)}
     keep["excluded_counts"] = dict(Counter(str((e or {}).get("reason", ""))[:60] for e in a.get("excluded") or []))
-    feedback = [{k: " ".join(str(x[k]).split())[:300] for k in ("sentence", "label", "author_says", "note") if x.get(k)}
-                for x in a.get("label_feedback") or [] if isinstance(x, dict) and x.get("sentence")]
-    if feedback:  # labels the author says are wrong (why.py): the sentence's id and their words, no text
-        keep["label_feedback"] = no_emails(feedback)
     return keep
-
-
-def label_feedback(about, S):
-    """The labels the author disagrees with (about.json, label_feedback), each with the label the analysis gives
-    that sentence now; an entry that names no sentence of this analysis is marked."""
-    if not about.get("label_feedback"):
-        return []
-    now = {r["id"]: r["label"]
-           for r in csv.DictReader(open(os.path.join(S.analysis, "level_sentences.csv"), encoding="utf-8"))}
-    for x in about.get("label_feedback") or []:
-        if x["sentence"] in now:
-            x["label"] = now[x["sentence"]]
-        else:
-            x["unknown_sentence"] = True
-    return about.get("label_feedback") or []
 
 
 def consent_rows(consent):
@@ -474,15 +455,8 @@ def start_page(S, out, facts):
     if "label_pdf.pdf" not in not_sent and pdf_note(S):
         body.append(f'<p class="sub">{e(pdf_note(S, shared=True))}</p>')
     body.append('<p class="sub">If this is your paper and a label looks wrong to you: ask your coding agent why that '
-                "sentence has it. It can show you the sentence's first draft, the AI text it was compared with and "
-                "when each part was written. If you still disagree, say so: your view is recorded with the results, "
-                "and the label stays as the analysis gave it.</p>")
-    if facts.get("feedback"):
-        body.append("<h3>Labels the author disagrees with</h3><ul>" + "".join(
-            f"<li>{e(x['sentence'])}: " + ("no such sentence in this analysis" if x.get("unknown_sentence")
-                                          else f"labeled “{e(x.get('label', ''))}”")
-            + (f", the author says “{e(x['author_says'])}”" if x.get("author_says") else "")
-            + (f" ({e(x['note'])})" if x.get("note") else "") + "</li>" for x in facts["feedback"]) + "</ul>")
+                "sentence has it. It can look up the sentence's first draft, what the AI wrote or changed and when "
+                "each part was written. If you still think the label is wrong, tell the study team.</p>")
 
     body.append("<h2>What the analysis could see</h2>")
     how, found = facts["how"], facts["found"]
@@ -581,12 +555,8 @@ def review_text(S, out, z, facts):
         L.append("Gaps recorded in about.json: none.")
     L.append("Leak check: " + facts["leak_text"])
     L.append("To review with the user before sending: " + (facts["review"] or "nothing."))
-    L.append("If the user doubts a label or asks why a sentence has it: python3 -I pipeline/why.py mydata \"a few "
-             "words of the sentence\" (INSTRUCTIONS.md section 12).")
-    if facts.get("feedback"):
-        L.append(f"Labels the user disagrees with, recorded in about.json ({len(facts['feedback'])}): " + "; ".join(
-            x["sentence"] + (" (no such sentence: correct the id)" if x.get("unknown_sentence") else "")
-            for x in facts["feedback"]))
+    L.append("If the user doubts a label or asks why a sentence has it: look it up for them (INSTRUCTIONS.md "
+             "section 12 says where).")
     consent, not_sent = facts["consent"], facts["not_sent"]
 
     def where(f):  # a file the user chose not to send is kept next to results/
@@ -651,7 +621,6 @@ def main():
         "method": {k: bool(S.get(k)) for k in sorted(settings.METHOD)},
         "note": CAVEAT,
     }
-    feedback = label_feedback(about, S)
     version = os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION")
     if os.path.exists(version):  # the published kit says which version of the analysis made these results
         about["analysis"]["pipeline"] = open(version, encoding="utf-8").read().strip()
@@ -713,12 +682,6 @@ def main():
         lines.append(CAVEAT)
     if about.get("gaps"):
         lines += ["", "Gaps recorded during collection:"] + [f"- {g}" for g in about["gaps"]]
-    if feedback:
-        lines += ["", "## Labels the author disagrees with", "", "| sentence | label | the author says | note |",
-                  "|---|---|---|---|"]
-        lines += ["| {} | {} | {} | {} |".format(x["sentence"], "(no such sentence)" if x.get("unknown_sentence")
-                                               else x.get("label", ""), x.get("author_says", ""), x.get("note", ""))
-                  for x in feedback]
     if S.get("redact"):  # the key from neutral names back to conversations: local only, never in results/
         with open(os.path.join(S.analysis, "conversation_key.csv"), "w", newline="") as f:
             w = csv.writer(f)
@@ -754,7 +717,7 @@ def main():
              "words": word_rows(out), "prompt": prompt, "levels": levels, "how": how,
              "found": found, "left_out": left_out, "caveat": bool(left or picked), "gaps": about.get("gaps") or [],
              "leaks": leaks, "leak_text": leak_text, "review": review, "consent": consent, "share": share,
-             "not_sent": not_sent, "feedback": feedback}
+             "not_sent": not_sent}
     start_page(S, out, facts)
     if not_sent:  # results/ holds exactly what is sent; the files left out stay next to it, for the contributor
         os.makedirs(kept_here)

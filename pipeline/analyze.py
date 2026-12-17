@@ -45,16 +45,14 @@ STEPS = [("parse_raw.py", "Reading the Overleaf history, the chats and the sessi
 
 
 def about_key(mydata):
-    """A fingerprint of about.json without the consent answers and the author's feedback on labels: what the
-    analysis depends on. Those two can change at the end (the raw data question, a label the author disagrees
-    with) without the analysis having to run again."""
+    """A fingerprint of about.json without the consent answers: what the analysis depends on. The consent can
+    change at the end (the raw data question) without the analysis having to run again."""
     try:
         about = json.load(open(os.path.join(mydata, "about.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return ""
     if isinstance(about, dict):
         about.pop("consent", None)
-        about.pop("label_feedback", None)
     return hashlib.sha256(json.dumps(about, sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -68,7 +66,7 @@ def main():
                          "of the paper; no name: send all files again)")
     ap.add_argument("--results-only", action="store_true",
                     help="build only the results folder again, keeping the files chosen (after a consent answer "
-                         "or the feedback on labels changed in about.json); runs everything if the data changed")
+                         "changed in about.json); runs everything if the data changed")
     a = ap.parse_args()
     if a.leave_out is not None:  # a wrong file name stops here, before anything is recorded or run
         sys.path.insert(0, HERE)

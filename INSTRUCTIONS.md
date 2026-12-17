@@ -30,7 +30,7 @@ machines; `aiw_work/bundle`, `aiw_work/parsed` and `aiw_work/analysis` never do.
 team: it is not released publicly, and is shared with other researchers only on request.
 
 Work out everything you can yourself. Ask the user only for what is listed in step 1 and in section 12. This file
-is long (about 750 lines): read all of it before you start, in parts if your tool cuts long files short.
+is long (about 780 lines): read all of it before you start, in parts if your tool cuts long files short.
 
 Study contact: Weili Cao, weili.cao@duke.edu. Upload link (Duke Box File Request; only the study team can see
 uploads): https://duke.app.box.com/f/b381de52ca74476dbe81feb0e857347f
@@ -61,7 +61,8 @@ permission prompts their own app shows them.
    and checking **with code that writes to files**, and look only at structure, counts, ids and dates. Don't print
    or read chat text, paper text, or session contents, and never print access tokens or cookies. To learn a
    file's structure, print key names, types and lengths, never values: a value can be chat text or a co-author's
-   email address.
+   email address. The one exception is a question the user asks you about their own text (why a sentence has
+   its label, section 12): then read only what that question needs.
 2. **Nothing leaves the user's machines without their say.** Read from the sites below only through the user's
    logged-in browser, and move files only between the user's own machines (from a server they use to their
    laptop, see section 6a). Send only what the user approved in section 12 (`results.zip`, and `mydata.zip` only
@@ -465,7 +466,7 @@ of agents that ran on a server stay on that server until the user downloads them
 
 ```json
 {
-  "kit_version": "instructions-7",
+  "kit_version": "instructions-8",
   "collected_by": "<your name and model>",
   "paper": {"title": "", "overleaf_projects": [{"project_id": "", "name": "", "first_edit": "", "last_edit": "",
             "text_edits": 0, "tex_files": [], "github_sync": null}], "text_files": [], "comment_macros": []},
@@ -489,7 +490,6 @@ of agents that ran on a server stay on that server until the user downloads them
   "other_ai_tools": [{"tool": "", "what": "exported to other/ | could not export"}],
   "excluded": [{"file": "", "id": "", "created_at": "", "messages": 0, "reason": ""}],
   "gaps": [],
-  "label_feedback": [],
   "notes": ""
 }
 ```
@@ -515,11 +515,6 @@ of agents that ran on a server stay on that server until the user downloads them
 - `people`: everyone in the Overleaf histories, with the characters they inserted.
 - `comment_macros`: macros defined in the paper that look like inline comments, e.g.
   `\newcommand{\jd}[1]{\textcolor{red}{...}}`. Co-authors often comment this way, e.g. `\jd{fix this}`.
-- `label_feedback`: labels the user says are wrong, added at the review (section 12), one entry per sentence:
-  `{"sentence": "P012.S03", "label": "Human, AI-edited", "author_says": "Human", "note": "..."}`. `author_says`
-  is the label they think is right, in the data's names (`AI`, `AI, human-edited`, `Human, AI-edited`, `Human`,
-  `Unclear`); `note` is why, in a few of their own words, with no text of the paper or of a chat. It goes with
-  the results.
 
 ## 9. Keep only what is about the paper (chats, web sessions, Codex tasks, agent sessions)
 
@@ -637,44 +632,67 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
    (section 11).
    Then tell them, **in a few lines** (the page has the details, so don't repeat them all):
    - the shares by sentence, from the `RESULT` block that `analyze.py` printed;
-   - what was used, in a line or two: the Overleaf projects, the writing period, and how much each source held
-     (the `RESULT` block lists it), plus what they should know from the gaps (a source that could not be
-     collected, sessions that were already deleted);
+   - what was used, in a line or two: the Overleaf projects, the writing period (`about.json` → `window`), and
+     how much each source held (the `RESULT` block lists it), plus what they should know from the gaps (a
+     source that could not be collected, sessions that were already deleted);
    - that **`aiw_work/results/` is what would be sent**, that they choose which of its files go and how, and
      that `mydata_REVIEW.txt` lists the chats and sessions kept and left out (it stays on their computer);
-   - that **they can ask you why any sentence has its label**, and tell you if they think a label is wrong;
+   - that **they can ask you why any sentence has its label**;
    - anything listed under "To review".
 
    Then ask: *"Does this look right? You can ask me to change something first."* Change what they ask (for
    example leave out a source: set its `share` to `none` in `about.json` → `sources`, remove its files, and run
    `analyze.py` again).
 
-   **When they ask why a sentence has its label, or doubt one,** run
+   **When they ask why a sentence has its label, or doubt one,** find out and tell them in plain words: who
+   wrote the sentence first and when, what the AI wrote or changed in it, and how many of its words count as
+   the AI's. The evidence is in `aiw_work/analysis/` (times are UTC, to the second):
+   - `level_sentences.csv`, a row per sentence (find it by a phrase of it in `text`): the label, who drafted
+     it first (`first_draft_group`), how many of its `counted` words are the AI's (`ai_as_written`: word for
+     word from an AI output, pasted or typed in; plus `retyped`, below), the AI output closest to it
+     (`ai_source`) and, for a sentence the AI drafted, what the person had given the AI (`prompt_input`). Two
+     labels have other names here than on the page: "AI, human-edited" is "AI, edited by a person", and
+     "Human, AI-edited" is "Person's draft, edited by AI";
+   - `level_words.csv`, a row per word (`sentence` is the sentence's `id`): where and when the word first
+     appeared (`label`, `event`, `event_time`) and, for a retyped word or one an AI output only kept, that AI
+     output (`ai_event`). `word_breakdown.csv` says what each word label means;
+   - `first_drafts.csv` (`sentence` again; the label uses the row with `threshold` `T3`, and `T1` and `T2` are
+     stricter tests kept for comparison): the earliest version that still counts as the same sentence
+     (`first_draft_event`, `first_draft_time`) and the versions between it and the final one (`chain`, latest
+     first; after `@`, how much of the later version this one already had). That version can be only loosely
+     like the final sentence, an outline for example, and an older sentence that was rewritten further than
+     that is not in the chain. The file holds no text of the draft, only a placeholder.
 
-   ```
-   python3 -I pipeline/why.py mydata "a few words of the sentence"
-   ```
+   The texts themselves are in `aiw_work/parsed/`: `overleaf_edits.jsonl` (what was typed or pasted in
+   Overleaf: the event `overleaf:<project>:v191` is the rows of that `project` with `toV` 191) and
+   `chat_messages.jsonl` (the messages of the chats and sessions). An event such as
+   `claude.ai conversation 12#f7b47388` names a conversation and one message in it:
+   `analysis/conversation_key.csv` gives the conversation's id, and the message is the one at the event's
+   time or, where no time is given, the AI message of that conversation that holds the sentence's words (the
+   part after `#` is not the message's id). Since they ask, you may read the text this needs: that sentence in
+   its earlier versions, the AI output, and the user's message that the output answered. Find them with code
+   and print only those passages; read nothing else of the chats or sessions.
 
-   (or give the sentence's id from `label_report.html`, such as `P012.S03`; `--label "Human, AI-edited"` lists
-   the sentences that have one label). It prints the rule that gave the label with this sentence's own numbers,
-   where and when each run of its words first appeared, and every version of the sentence from its first draft
-   to the final text, in numbers, times and neutral names only. It writes the same with the text of every version
-   and of the AI output, and with the titles of the conversations, to `aiw_work/why/<id>.txt`. Tell them what it
-   found in plain words, and open that file for them (or give them its full path): it shows the earlier draft and
-   the AI text behind the label, and it stays on their computer. The file is theirs to read: don't open or search
-   it yourself. When they ask to see the texts, point them to it; print the text in the chat (`--show`) only if
-   they ask for it there, or ask you to read it with them.
+   The rules behind a label (say which of them applies):
+   - A sentence is labeled as a whole. One the person drafted counts as edited by AI when 15% or more of its
+     words are the AI's; below that it is "Human" or "Unclear". The 15% is a line the study set by hand, the
+     same for every sentence and every paper; most sentences are far from it (no AI words, or mostly AI
+     words). One the AI drafted is "AI, edited by a person" when a person replaced or added words in it, and
+     "AI" when it was kept as written or only cut.
+   - A word counts for where it first appeared, whether it was then pasted or typed into the paper. So when
+     the AI was given their sentence and changed a word or two, the AI's output holds the whole sentence, but
+     only the changed words are the AI's; the words it left as they were stay theirs.
+   - Words are matched in six-word sequences. So one or two of their own words right next to an AI change can
+     still count as the AI's (between two changes, or at the start or end of the sentence), and more of them
+     can when the AI rewrote their sentence so far that the old one no longer counts as a version of it.
+   - A sentence they typed in themself that closely follows a sentence an AI had sent them before counts as
+     retyped from the AI: the words it shares with the AI's sentence, and small words such as "and" or "for",
+     are the AI's (`retyped`), and their other words stay theirs.
+   - The label is about who wrote the words, not whose ideas they are: a sentence the AI wrote from their
+     notes is "AI", and `prompt_input` records that they gave it notes or content.
 
-   A sentence is labeled as a whole: a sentence the person drafted counts as edited by AI once 15% of its words
-   are the AI's, and below that it is "Human" or "Unclear". The 15% is a line the study set by hand, the same for
-   every sentence and every paper; most sentences are far from it (no AI words, or mostly AI words). A word
-   counts for where it first appeared. So when the AI was given their sentence and changed a word or two, the
-   AI's output holds the whole sentence, but only the changed words are the AI's; the words it left as they were
-   stay theirs (`why.py` marks with `(*)` those that an earlier version of the sentence shows to be theirs).
-   **Don't change a label, the data or `pipeline/` to make a label come out differently.** If
-   they still say a label is wrong, add it to `about.json` → `label_feedback` (section 8) and run
-   `python3 -I pipeline/analyze.py mydata --results-only`: their view goes with the results, next to the label
-   the analysis gave.
+   **Don't change a label, the data or `pipeline/` to make a label come out differently.** If they still think
+   a label is wrong, they can tell the study contact when they send their results.
 2. **Ask which result files to send** (with a multiple-choice tool if you have one; skip this step if they
    answered no to consent question b). Ask only this here: the raw data is step 3, and how to send is step 4.
    - *all the files* (recommended);
@@ -689,8 +707,8 @@ again. Don't change `pipeline/`; if it fails anyway, record the error message (n
    - if they leave files out: `python3 -I pipeline/analyze.py mydata --leave-out FILE...` (`--leave-out text`
      for "only the numbers"). The choice holds for later runs; `--leave-out` with no name undoes it, and all
      files are sent again.
-   - if only a consent answer or `label_feedback` changed: `python3 -I pipeline/analyze.py mydata
-     --results-only`. It changes nothing about which files are sent.
+   - if only a consent answer changed: `python3 -I pipeline/analyze.py mydata --results-only`. It changes
+     nothing about which files are sent.
 
    Either takes seconds: the analysis is not run again, `results.zip` is built without the left-out files
    (they are kept in `aiw_work/not_sent/`; tell the user, since a file you opened for them may have moved

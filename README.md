@@ -38,8 +38,8 @@ What happens next:
 3. **It shows you the result:** one page with the numbers (`START_HERE.html`) and your paper highlighted by label
    (`label_pdf.pdf`, or a zip you upload to Overleaf to see it there). You can ask it to change things first, for
    example to leave out a source. **If a label looks wrong to you, ask your agent why that sentence has it:** it
-   shows you the sentence's first draft and the AI text behind the label. If you still disagree, say so, and your
-   view is recorded with the results.
+   can look up the sentence's first draft and what the AI wrote or changed, and when. If you still think the
+   label is wrong, tell me.
 4. **You choose which result files to send.**
 5. **It asks you one more question, by itself: would you also share the raw data for future research?** That is
    the chats, the sessions and the Overleaf history themselves. It is what helps future research most, so please
