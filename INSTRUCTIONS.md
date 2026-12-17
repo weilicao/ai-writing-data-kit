@@ -466,7 +466,7 @@ of agents that ran on a server stay on that server until the user downloads them
 
 ```json
 {
-  "kit_version": "instructions-8",
+  "kit_version": "instructions-9",
   "collected_by": "<your name and model>",
   "paper": {"title": "", "overleaf_projects": [{"project_id": "", "name": "", "first_edit": "", "last_edit": "",
             "text_edits": 0, "tex_files": [], "github_sync": null}], "text_files": [], "comment_macros": []},
@@ -587,11 +587,13 @@ to review, what to open and what can be sent, in numbers and names only, written
 (section 12). What the steps themselves print goes to `aiw_work/analyze.log`; if a step fails, the end of its output is shown (`--verbose` shows everything).
 
 Its last step is a **leak check**: no 8-word run from a chat, a session, a commit or the Overleaf history that is
-not also in the final paper may appear in any analysis file of the results.
+not also in the final paper may appear in any analysis file that is sent.
 
-- **If it fails,** `results.zip` is not written: don't send anything; tell the user, and draft for them an
-  email to the study contact with the file names and counts from `SUMMARY.md` (no text), which they send
-  themselves.
+- **If it fails,** `results.zip` is not written: don't send anything as it is; tell the user, and draft for them
+  an email to the study contact with the file names and counts from `SUMMARY.md` (no text), which they send
+  themselves. The check covers the files that are sent. So the user can also leave out the files it names
+  (`--leave-out`, section 12) and send the others now; the check then passes for what is sent and still lists
+  the files left out, and the email to the study contact is sent all the same.
 - **"To review"** (in the `RESULT` block, `START_HERE.html` and `SUMMARY.md`) lists what the user should look at
   before they approve; it does not block. `about.json` and the check report are shared reduced (names, counts and
   choices; no email addresses, file paths or list of left-out items, only their number per reason). Since you

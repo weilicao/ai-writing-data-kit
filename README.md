@@ -65,8 +65,8 @@ What happens next:
   coding-agent sessions, and the Overleaf and Git histories. Chats appear in the results only under neutral names
   ("claude.ai conversation 12"), never by title or text. `about.json` goes reduced to names, counts and your choices
   (no email, no file paths, no list of what was left out). A leak check stops the upload if any 8-word run from a
-  chat, a session or the history (other than the paper's final text) is in the analysis results; any overlap in
-  `about.json`'s notes, which your agent writes, is shown to you to review.
+  chat, a session or the history (other than the paper's final text) is in an analysis file that would be sent;
+  any overlap in `about.json`'s notes, which your agent writes, is shown to you to review.
 - **The raw data, for future research: a separate question, and the one that matters most.** At the end your
   agent asks you, by itself, whether you would also send the folder it collected (`mydata.zip`): the Overleaf
   history with your co-authors' edits and comments, and your chats and coding-agent sessions about the paper, as

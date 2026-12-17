@@ -23,8 +23,9 @@ conversation titles are replaced by neutral names and first drafts from chats ar
 about.json is reduced to counts, names and choices (no email, file paths or list of left-out items).
 Leak check: every 8-word run of a chat, session or commit message or of the Overleaf history that is not in the
 final paper must be absent from every analysis file in results/. The final paper is read as the outputs list it
-too (paper_as_listed: a footnote that is a unit of its own is cut out of its sentence). A hit fails the build,
-removes results.zip, and is reported by file and count, never by text. about.json and the check report (written
+too (paper_as_listed: a footnote that is a unit of its own is cut out of its sentence). A hit in a file that is
+sent fails the build and removes results.zip; a hit in a file the contributor leaves out does not. Both are
+reported by file and count, never by text. about.json and the check report (written
 during collection, often inside a session that is itself in the bundle) are reduced and their overlaps listed for
 the contributor to review.
 """
@@ -586,7 +587,10 @@ def review_text(S, out, z, facts):
         L.append("  " + pdf_note(S) + " Tell the user this; do not install LaTeX or packages and do not change the "
                  "paper to make it compile here.")
     if facts["leaks"]:
-        L += ["", "The leak check FAILED, so results.zip was not written. Do not send anything; tell the user."]
+        L += ["", "The leak check FAILED, so results.zip was not written. Do not send anything as it is; tell the user. "
+                  "The check covers the files that are sent, so the user can leave out the files it names (python3 -I "
+                  "pipeline/analyze.py mydata --leave-out FILE...) and send the others. Either way they report the "
+                  "failure to the study contact, with the file names and counts only (INSTRUCTIONS.md section 11)."]
     elif not facts["share"]:
         L += ["", "The user did not agree to share the results (about.json, consent.share_results), so results.zip "
                   "was not written and nothing is to be sent. The results are theirs to keep."]
@@ -704,11 +708,17 @@ def main():
             w.writerow(["name", "source", "conversation_id", "title"])
             for r in csv.DictReader(open(os.path.join(S.parsed, "chat_conversations.csv"))):
                 w.writerow([settings.conv_name(f"{r['source']}:{r['id']}:x", ""), r["source"], r["id"], r["title"]])
-    leaks, warn, paper_texts = leak_check(S, out)
+    hits, warn, paper_texts = leak_check(S, out)
+    # only what is sent can leak: a hit in a file the contributor leaves out is reported and does not stop the rest
+    leaks = {f: n for f, n in hits.items() if f not in not_sent}
+    kept_hits = {f: n for f, n in hits.items() if f in not_sent}
+    counts = lambda d: ", ".join(f"{f}: {n}" for f, n in sorted(d.items()))  # noqa: E731
     leak_text = ("Passed: no 8-word run from a chat, a session, a commit or the Overleaf history that is not also in the "
                  "final paper appears in the analysis files" + (", and no conversation title does." if S.get("redact") else ".")
-                 if not leaks else
-                 "FAILED: " + ", ".join(f"{f}: {n}" for f, n in sorted(leaks.items())) + ". Do not upload; report this.")
+                 if not hits else
+                 "FAILED: " + counts(leaks) + ". Do not upload; report this." if leaks else
+                 "Passed for the files that are sent. The check found runs in files that are not sent (" + counts(kept_hits)
+                 + "); they stay on this computer. Report this to the study contact, with these names and counts only.")
     lines += ["", "## Leak check", "", leak_text]
     review = []
     if warn:  # about.json and the check report: listed for the contributor to look at, not blocking
