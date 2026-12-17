@@ -22,9 +22,11 @@ conversation titles are replaced by neutral names and first drafts from chats ar
 
 about.json is reduced to counts, names and choices (no email, file paths or list of left-out items).
 Leak check: every 8-word run of a chat, session or commit message or of the Overleaf history that is not in the
-final paper must be absent from every analysis file in results/. A hit fails the build, removes results.zip, and
-is reported by file and count, never by text. about.json and the check report (written during collection, often
-inside a session that is itself in the bundle) are reduced and their overlaps listed for the contributor to review.
+final paper must be absent from every analysis file in results/. The final paper is read as the outputs list it
+too (paper_as_listed: a footnote that is a unit of its own is cut out of its sentence). A hit fails the build,
+removes results.zip, and is reported by file and count, never by text. about.json and the check report (written
+during collection, often inside a session that is itself in the bundle) are reduced and their overlaps listed for
+the contributor to review.
 """
 import csv
 import hashlib
@@ -134,11 +136,25 @@ def strings(x):
     return [x] if isinstance(x, str) else []
 
 
+def paper_as_listed():
+    """The final paper in the two forms the outputs list its sentences in: the main file with its \\input files put
+    in place (mp.paper), and the same without the footnotes that are units of their own (settings: footnotes_apart).
+    Such a footnote is cut out of the sentence around it (levels.py, sentence_text), which puts the words on its
+    two sides next to each other. A version from before the footnote was written has those words side by side too,
+    so without the second form the leak check takes a sentence of the final paper for text of the history."""
+    text = mp.paper()[0]
+    return [text, mp.without_footnotes(text, mp.footnote_mask(text, mp.regions(text)), 0, len(text))]
+
+
 def leak_check(S, out):
     """8-word runs of private text found in the results. Private: chat, session and commit messages and every text
-    ever inserted in Overleaf (the history); public: the final text of every project and its first version.
+    ever inserted in Overleaf (the history); public: the final text of every project and its first version, and
+    the paper as the outputs list it (paper_as_listed).
     Returns (hits per analysis file, overlaps of about.json and the check report, the paper's own texts)."""
     public, private, paper_texts = set(), set(), []
+    for t in paper_as_listed():
+        public |= runs(t)
+        public |= runs(" ".join(w for w, _, _ in mp.tokenize(t)))
     for p in readers.overleaf_projects(S.inp):
         for u in p["updates"]:
             for segs in u["diffs"].values():
