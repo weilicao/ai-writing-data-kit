@@ -350,12 +350,29 @@ def sentence_rows(out, block="Body"):
     return [(k, int(rows[k]["units"]), float(rows[k]["share"])) for k in order if k in rows]
 
 
+RETYPED = "AI, retyped"  # the start of that word category (labels.word_label)
+
+
 def word_rows(out):
-    """Main text, per word group: (group, share of words)."""
-    rows = {r["group"]: r for r in csv.DictReader(open(os.path.join(out, "word_breakdown.csv")))
-            if r["block"] == "Body" and r["category"] == "(group total)" and r["share"]}
-    order = [x[0] for x in label_pdf.WORD_STYLE] + ["Template"]
-    return [(k, float(rows[k]["share"])) for k in order if k in rows]
+    """Main text, per word group: (text, color class, share of words). AI words are two entries: generated (they
+    reached the paper as the AI wrote them) and retyped (a person typed them after an AI sentence)."""
+    every = [r for r in csv.DictReader(open(os.path.join(out, "word_breakdown.csv"))) if r["block"] == "Body"]
+    rows = {r["group"]: r for r in every if r["category"] == "(group total)" and r["share"]}
+    style = {name: (macro, text) for name, macro, _, text in label_pdf.WORD_STYLE}
+    total = sum(int(r["words"]) for r in rows.values())
+    res = []
+    for k in [x[0] for x in label_pdf.WORD_STYLE] + ["Template"]:
+        if k not in rows:
+            continue
+        share = float(rows[k]["share"])
+        if k == "AI":
+            retyped = sum(int(r["words"]) for r in every if r["group"] == "AI" and r["category"].startswith(RETYPED))
+            generated = int(rows[k]["words"]) - retyped
+            res += [x for x in (("AI-generated", "c-" + style[k][0], generated / total),
+                                ("AI-generated, retyped by a person", "c-rt", retyped / total)) if x[2]]
+        else:
+            res.append((style[k][1], "c-" + style[k][0], share) if k in style else (k, "c-tp", share))
+    return res
 
 
 def pdf_note(S, shared=False):
@@ -395,7 +412,6 @@ def start_page(S, out, facts):
     """results/START_HERE.html: the page a contributor opens first. Numbers, names and choices only."""
     e = html.escape
     sstyle = {name: (macro, text) for name, macro, _, text in label_pdf.SENTENCE_STYLE}
-    wstyle = {name: (macro, text) for name, macro, _, text in label_pdf.WORD_STYLE}
     light = {macro: rgb for _, macro, rgb, _ in label_pdf.SENTENCE_STYLE}
 
     def bar(parts):
@@ -451,12 +467,12 @@ def start_page(S, out, facts):
     words = facts["words"]
     if words:
         body.append("<h2>The main text, word by word</h2>")
-        body.append(bar([("c-" + wstyle[k][0] if k in wstyle else "c-tp", wstyle[k][1] if k in wstyle else k, s)
-                         for k, s in words]))
+        body.append(bar([(c, text, s) for text, c, s in words]))
         body.append('<p class="mix">' + " &nbsp;·&nbsp; ".join(
-            (sw(wstyle[k][0]) + e(wstyle[k][1]) if k in wstyle else '<span class="sw c-tp"></span>' + e(k))
-            + f" <b>{s:.1%}</b>" for k, s in words) + "</p>")
-        body.append(f'<p class="sub">{e(label_pdf.WORD_MEANING)} Captions and tables are counted separately: see '
+            f'<span class="sw {c}"></span>{e(text)} <b>{s:.1%}</b>' for text, c, s in words) + "</p>")
+        retyped = (" Retyped: a person typed the words, but their sentence follows an earlier AI sentence."
+                   if any(c == "c-rt" for _, c, _ in words) else "")
+        body.append(f'<p class="sub">{e(label_pdf.WORD_MEANING)}{retyped} Captions and tables are counted separately: see '
                     '<a href="SUMMARY.md">SUMMARY.md</a>.</p>')
 
     body.append("<h2>See it on the paper</h2><ul class=\"open\">")
@@ -533,6 +549,7 @@ td.lab{{white-space:nowrap}} table.narrow{{width:auto;min-width:420px}} table.na
 .bar{{display:flex;height:22px;border-radius:6px;overflow:hidden;background:var(--line);margin:8px 0 12px}}
 .sw{{display:inline-block;width:13px;height:13px;border-radius:3px;vertical-align:-2px;margin-right:7px}}
 {"".join(f".c-{m}{{background:var(--{m})}}" for m in light)} .c-tp{{background:var(--tp)}}
+.c-rt{{background:repeating-linear-gradient(45deg,var(--aiwa),var(--aiwa) 4px,var(--tp) 4px,var(--tp) 8px)}}
 ul.open{{list-style:none;padding:0;margin:0}} ul.open li{{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}}
 ul.open a{{font-weight:600;margin-right:10px}} ul.open span{{color:var(--muted);font-size:14px}}
 @media print{{h2,h3{{break-after:avoid}} tr,ul.open li,.note,.warn,.bar{{break-inside:avoid}} .bar{{break-after:avoid}}}}"""
@@ -545,14 +562,13 @@ ul.open a{{font-weight:600;margin-right:10px}} ul.open span{{color:var(--muted);
 def review_text(S, out, z, facts):
     """<data>/REVIEW.txt: the result in a few lines, for the collecting agent to relay (numbers and names only)."""
     sstyle = {name: text for name, _, _, text in label_pdf.SENTENCE_STYLE}
-    wstyle = {name: text for name, _, _, text in label_pdf.WORD_STYLE}
     L = ["RESULT (numbers and names only; relay it to the user. Nothing has been sent.)", "", f"Paper: {S.title}"]
     if facts["sentences"]:
         L.append("The main text, by sentence (share of words):")
         w = max(len(sstyle.get(k, k)) for k, _, _ in facts["sentences"])
         L += [f"  {sstyle.get(k, k):<{w}}  {s:6.1%}  {n:4d} sentences" for k, n, s in facts["sentences"]]
     if facts["words"]:
-        L.append("The main text, by word: " + ", ".join(f"{wstyle.get(k, k)} {s:.1%}" for k, s in facts["words"]))
+        L.append("The main text, by word: " + "; ".join(f"{text} {s:.1%}" for text, _, s in facts["words"]))
     if facts.get("appendix"):
         L.append("The appendix, by sentence (counted separately): "
                  + ", ".join(f"{sstyle.get(k, k).split(' (')[0]} {s:.1%}" for k, _, s in facts["appendix"]))
